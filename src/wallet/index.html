@@ -2922,9 +2922,8 @@ function distParse(txt){
     parts.forEach(p=>{ const v = parseFloat(p.replace(/[$\s,]/g,"")); if (/^\$?\s*-?[\d,]+(\.\d+)?$/.test(p.replace(/\s/g,"")) && Number.isFinite(v)) m = v; else texts.push(p); });
     if (m==null || !texts.length) return;
     let cta = "", r = "", hint = "";
-    for (const t of texts){ const c = distFindCta(t); if (c && !cta){ cta = c; } else if (!r) r = t; }
-    if (!cta && texts.length>1){ hint = texts[0]; r = texts[1]; }
-    if (!r) r = texts[0];
+    if (texts.length>1){ cta = distFindCta(texts[0]); r = texts[1]; if (!cta) hint = texts[0]; }
+    else { cta = distFindCta(texts[0]); r = texts[0]; }
     if (/^(suma|total)$/i.test(r) || /^(suma|total)$/i.test(texts[0])) return;
     rows.push({r, cta, m: Math.round(m*100)/100, ...(hint?{hint}:{})});
   });
