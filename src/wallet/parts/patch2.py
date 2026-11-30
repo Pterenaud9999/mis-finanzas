@@ -16,7 +16,7 @@ app=rep(app,'''      ${p.nota && p.total?`<div class="plan-m"><span>${esc(p.nota
       ${p.intereses?`<div class="plan-m"><span>Precio ${fmt(p.neto)} · intereses ${fmt(p.intereses)} (${(p.intereses/p.neto*100).toFixed(1)} %)</span></div>`:""}
       ${(p.adelantos||[]).length?`<div class="plan-m"><span>Adelantos: ${p.adelantos.map(a=>`${dShort(a.f)} ${fmt0(a.m)}`).join(" · ")}</span></div>`:""}
       ${p.movId?`<div class="actions"><button class="btn sm" data-act="adel" data-p="${esc(p.id)}">Adelantar pagos</button></div>${S.adel===p.id?adelHTML(p):""}`:""}</div>`;''')
-app=rep(app,"  db.collection(\"trash\").onSnapshot(","  db.doc(\"config/super\").onSnapshot(s=>{ S.superCfg = s.exists ? s.data() : {tipos:[], prod:{}}; renderDespensa(); if (S.tx) renderTx(); }, ()=>{});\n  db.collection(\"trash\").onSnapshot(")
+app=rep(app,"  db.collection(\"trash\").onSnapshot(","  db.doc(\"config/distrib\").onSnapshot(s=>{ S.distTpl = s.exists ? s.data() : null; }, ()=>{});\n  db.doc(\"config/super\").onSnapshot(s=>{ S.superCfg = s.exists ? s.data() : {tipos:[], prod:{}}; renderDespensa(); if (S.tx) renderTx(); }, ()=>{});\n  db.collection(\"trash\").onSnapshot(")
 app=rep(app,"""  $("plans").innerHTML = list.length ? list.map(p=>{""","""  $("plans").innerHTML = list.length ? list.map(p=>{
     if (p.movId){ const its = S.periods.flatMap(q=>(q.items||[]).filter(i=>i.movId===p.movId && !i.adelanto).map(i=>q.status==="pagado")); p = {...p, total: its.length, pagados: its.filter(Boolean).length}; }""")
 app=rep(app,"""if (form.dataset.i==="") items.push(item); else items[+form.dataset.i] = item;""","""if (form.dataset.i==="") items.push(item); else items[+form.dataset.i] = {...items[+form.dataset.i], ...item};""")
