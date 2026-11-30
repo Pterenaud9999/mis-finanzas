@@ -2889,29 +2889,35 @@ function distHTML(x){
   const d = x.dist;
   let h = `<label class="ds-check${d?.on?" on":""}" for="ds-on"><input type="checkbox" id="ds-on" data-act="distoggle" ${d?.on?"checked":""}> Distribuir salario${d?.on?`<span class="sub">Plantilla guardada: ${distTpl().rows.length} rubros</span>`:""}</label>`;
   if (!d?.on) return h;
-  const ctas = (S.ctas?.list)||[], org = distOrigen(x);
+  return h + distEditorHTML(d, txMXN(x), distOrigen(x));
+}
+function distEditorHTML(d, ing, org){
+  const ctas = (S.ctas?.list)||[]; let h = "";
   const opts = sel => `<option value="">Elige cuenta…</option>${ctas.map(c=>`<option value="${esc(c.n)}"${c.n===sel?" selected":""}>${esc(c.n)}</option>`).join("")}${sel && !ctas.some(c=>c.n===sel)?`<option value="${esc(sel)}" selected>${esc(sel)} (no existe)</option>`:""}`;
   h += `<div class="ds"><label class="ds-org" for="ds-org"><span class="sub">Origen</span><select id="ds-org">${opts(org)}</select></label>`;
   const grupos = [...tddCards().map(c=>c.id), "efectivo", ""];
   const rows = d.rows.map((r,i)=>({r,i})), gOf = r => { const c = ctas.find(c=>c.n===r.cta); return c ? ctaEn(c) : ""; };
   grupos.forEach(g=>{ const its = rows.filter(o=>gOf(o.r)===g); if (!its.length) return;
     const tot = its.reduce((a,o)=>a+(+o.r.m||0),0), open = d.open?.[g] ?? true;
-    h += `<div class="ds-g"><button type="button" class="ds-gh" data-act="distgrp" data-g="${esc(g)}" aria-expanded="${open}"><span>${g==="efectivo"?"💵":g?"💳":"❔"} ${esc(g?ctaEnName(g):"Sin ubicar (o sin cuenta)")}</span><span class="num">${fmt(tot)} <i class="ti ti-chevron-${open?"up":"down"}" aria-hidden="true"></i></span></button>`;
+    h += `<div class="ds-g"><button type="button" class="ds-gh" data-act="distgrp" data-g="${esc(g)}" aria-expanded="${open}"><span>${g==="efectivo"?"💵":g?"💳":"❔"} ${esc(g?ctaEnName(g):"Sin ubicar (o sin cuenta)")}</span><span class="num"><span data-gt="${esc(g)}">${fmt(tot)}</span> <i class="ti ti-chevron-${open?"up":"down"}" aria-hidden="true"></i></span></button>`;
     if (open) h += its.map(o=>`<div class="ds-r"><div class="ds-rm"><input class="ds-in" data-dr="${o.i}" data-k="r" value="${esc(o.r.r||"")}" placeholder="Rubro" aria-label="Rubro"><select class="ds-sel${o.r.cta?"":" ds-miss"}" data-dr="${o.i}" data-k="cta" aria-label="Cuenta en app">${opts(o.r.cta)}</select>${!o.r.cta && o.r.hint ? `<button type="button" class="linkbtn ds-new" data-act="distnew" data-i="${o.i}">＋ Crear cuenta “${esc(o.r.hint)}”</button>`:""}</div>
       <input class="ds-in ds-m num" data-dr="${o.i}" data-k="m" type="number" step="0.01" inputmode="decimal" value="${o.r.m??""}" aria-label="Monto"><button type="button" class="ds-x" data-act="distdel" data-i="${o.i}" aria-label="Quitar fila">×</button></div>`).join("");
     h += `</div>`; });
-  const ing = txMXN(x), dis = d.rows.reduce((a,r)=>a+(+r.m||0),0), q = Math.round(((Number.isFinite(ing)?ing:0)-dis)*100)/100;
-  h += `<div class="ds-acts"><button type="button" class="tx-chip" data-act="distadd">＋ Agregar fila</button><button type="button" class="tx-chip" data-act="distsave">💾 Guardar plantilla</button><button type="button" class="tx-chip" data-act="distpaste">📋 Pegar desde Excel</button></div>`;
+  const dis = d.rows.reduce((a,r)=>a+(+r.m||0),0), q = Math.round(((Number.isFinite(ing)?ing:0)-dis)*100)/100;
+  h += `<div class="ds-acts"><button type="button" class="tx-chip" data-act="distadd">＋ Agregar fila</button>${S.tplEd?"":`<button type="button" class="tx-chip" data-act="distsave">💾 Guardar plantilla</button>`}<button type="button" class="tx-chip" data-act="distpaste">📋 Pegar desde Excel</button></div>`;
   if (S.distPaste) h += `<div class="ds-paste"><label for="ds-txt" class="sub">Copia de tu Excel las columnas <b>Cuenta en APP</b>, <b>GASTOS</b> y <b>15NA</b> (una fila por rubro) y pégalas aquí. Reemplaza las filas actuales.</label><textarea id="ds-txt" rows="5"></textarea><div class="actions"><button type="button" class="btn sm primary" data-act="distparse">Usar estas filas</button><button type="button" class="btn sm" data-act="distpaste">Cancelar</button></div></div>`;
   if (S.distMsg) h += `<p class="ds-msg" role="status">${esc(S.distMsg)}</p>`;
-  h += `<div class="ds-tot"><div><span class="sub">Ingreso</span><b class="num">${fmt(Number.isFinite(ing)?ing:0)}</b></div><div><span class="sub">Distribuido</span><b class="num">${fmt(dis)}</b></div><div><span class="sub">${q<0?"Excede":"Queda en origen"}</span><b class="num" style="color:${Math.abs(q)<0.005?"var(--ok)":"var(--bad)"}">${fmt(Math.abs(q))}</b></div></div>`;
+  h += `<div class="ds-tot"><div><span class="sub">${S.tplEd?"Salario de referencia":"Ingreso"}</span><b class="num">${fmt(Number.isFinite(ing)?ing:0)}</b></div><div><span class="sub">Distribuido</span><b class="num" data-dt="dis">${fmt(dis)}</b></div><div><span class="sub" data-dt="ql">${q<0?"Excede":"Queda en origen"}</span><b class="num" data-dt="q" style="color:${Math.abs(q)<0.005?"var(--ok)":"var(--bad)"}">${fmt(Math.abs(q))}</b></div></div>`;
   if (d.warn) h += `<div class="tx-warn" role="alert">${d.warn}</div>`;
   return h + `</div>`;
 }
+function distCur(){ return S.tplEd || S.tx?.dist || null; }
+function distRerender(){ if (S.tplEd) tplRender(); else if (S.tx){ const y = $("tx")?.scrollTop; renderTx(); if ($("tx") && y!=null) $("tx").scrollTop = y; } }
 function distRead(){
-  const x = S.tx; if (!x?.dist) return;
-  const o = document.getElementById("ds-org"); if (o) x.dist.origen = o.value;
-  document.querySelectorAll("[data-dr]").forEach(el=>{ const r = x.dist.rows[+el.dataset.dr]; if (!r) return; const k = el.dataset.k;
+  const D = distCur(); if (!D) return;
+  const o = document.getElementById("ds-org"); if (o) D.origen = o.value;
+  const rf = document.getElementById("ds-ref"); if (rf && S.tplEd) S.tplEd.ref = rf.value==="" ? "" : +rf.value;
+  document.querySelectorAll("[data-dr]").forEach(el=>{ const r = D.rows[+el.dataset.dr]; if (!r) return; const k = el.dataset.k;
     r[k] = k==="m" ? (el.value==="" ? "" : Math.round((parseFloat(el.value)||0)*100)/100) : el.value; });
 }
 function distParse(txt){
@@ -2950,11 +2956,15 @@ function distCheck(x){
   d.warn = null; return true;
 }
 document.addEventListener("click", async e=>{
-  const a = e.target.closest("[data-act]"); if (!a || !S.tx) return;
+  const a = e.target.closest("[data-act]"); if (!a) return;
   const act = a.dataset.act; if (!/^dist/.test(act)) return;
-  const x = S.tx; if (act!=="distoggle") e.preventDefault();
-  readTx(); distRead(); S.distMsg = "";
-  if (act==="distoggle"){ if (!x.dist){ const t = distTpl(); x.dist = {on:true, origen: t.origen || "", rows: (t.rows||[]).map(r=>({...r})), open:{}}; } else x.dist.on = a.checked ?? !x.dist.on; x.dist.warn=null; }
+  if (!S.tplEd && !S.tx) return;
+  if (act!=="distoggle") e.preventDefault();
+  e.stopImmediatePropagation();
+  if (S.tx && !S.tplEd) readTx();
+  distRead(); S.distMsg = "";
+  const x = S.tplEd ? {dist:S.tplEd} : S.tx;
+  if (act==="distoggle" && S.tx){ if (!x.dist){ const t = distTpl(); x.dist = {on:true, origen: t.origen || "", rows: (t.rows||[]).map(r=>({...r})), open:{}}; } else x.dist.on = a.checked ?? !x.dist.on; x.dist.warn=null; }
   if (act==="distgrp"){ const g = a.dataset.g; x.dist.open = x.dist.open||{}; x.dist.open[g] = !(x.dist.open[g] ?? true); }
   if (act==="distadd") x.dist.rows.push({r:"", cta:"", m:""});
   if (act==="distdel") x.dist.rows.splice(+a.dataset.i, 1);
@@ -2963,11 +2973,52 @@ document.addEventListener("click", async e=>{
       r.cta = n; delete r.hint; S.distMsg = `Cuenta “${n}” creada en $0. Ubícala después en Cuentas.`; } }
   if (act==="distpaste") S.distPaste = !S.distPaste;
   if (act==="distparse"){ const rows = distParse(document.getElementById("ds-txt")?.value); if (rows.length){ x.dist.rows = rows; S.distPaste = false; const sin = rows.filter(r=>!r.cta).length; S.distMsg = `${rows.length} filas cargadas${sin?`; ${sin} sin cuenta encontrada (elígela en la lista)`:""}.`; } else S.distMsg = "No encontré filas con monto. Revisa lo que pegaste."; }
-  if (act==="distsave"){ const tpl = {origen: x.dist.origen||"", rows: x.dist.rows.filter(r=>r.r||r.cta||+r.m).map(r=>({r:r.r||"", cta:r.cta||"", m:+r.m||0, ...(r.hint&&!r.cta?{hint:r.hint}:{})}))}; S.distTpl = tpl; if (db) await save(()=>db.doc("config/distrib").set(tpl)); S.distMsg = "Plantilla guardada: se cargará la próxima vez."; }
-  x.dist.okDiff = false; if (act!=="distsave") x.dist.warn = null;
-  renderTx();
+  if (act==="distsave"){ const tpl = {origen: x.dist.origen||"", ...(S.tplEd && S.tplEd.ref!==""&&S.tplEd.ref!=null?{ref:+S.tplEd.ref}:(S.distTpl?.ref?{ref:S.distTpl.ref}:{})), rows: x.dist.rows.filter(r=>r.r||r.cta||+r.m).map(r=>({r:r.r||"", cta:r.cta||"", m:+r.m||0, ...(r.hint&&!r.cta?{hint:r.hint}:{})}))}; S.distTpl = tpl; if (db) await save(()=>db.doc("config/distrib").set(tpl)); S.distMsg = "Plantilla guardada: se cargará la próxima vez."; }
+  if (x.dist){ x.dist.okDiff = false; if (act!=="distsave") x.dist.warn = null; }
+  distRerender();
 }, true);
-document.addEventListener("change", e=>{ if (!S.tx?.dist) return; if (e.target.matches("[data-dr],#ds-org")){ distRead(); S.tx.dist.okDiff=false; if (e.target.dataset.k==="cta" || e.target.id==="ds-org" || e.target.dataset.k==="m"){ const y = $("tx")?.scrollTop; renderTx(); if ($("tx") && y!=null) $("tx").scrollTop = y; } } });
+document.addEventListener("change", e=>{ const D = distCur(); if (!D) return; if (e.target.matches("[data-dr],#ds-org,#ds-ref")){ distRead(); D.okDiff=false; if (e.target.dataset.k==="cta" || e.target.id==="ds-org") distRerender(); else if (e.target.dataset.k==="m" || e.target.id==="ds-ref") distTotals(); } });
+function distTotals(){
+  const D = distCur(); if (!D) return; const ctas = (S.ctas?.list)||[];
+  const gOf = r => { const c = ctas.find(c=>c.n===r.cta); return c ? ctaEn(c) : ""; };
+  document.querySelectorAll("[data-gt]").forEach(el=>{ const g = el.dataset.gt; el.textContent = fmt(D.rows.filter(r=>gOf(r)===g).reduce((a,r)=>a+(+r.m||0),0)); });
+  const ing = S.tplEd ? (S.tplEd.ref===""||S.tplEd.ref==null ? D.rows.reduce((a,r)=>a+(+r.m||0),0) : +S.tplEd.ref) : txMXN(S.tx);
+  const dis = D.rows.reduce((a,r)=>a+(+r.m||0),0), q = Math.round(((Number.isFinite(ing)?ing:0)-dis)*100)/100;
+  const e1 = document.querySelector('[data-dt="dis"]'), e2 = document.querySelector('[data-dt="q"]'), e3 = document.querySelector('[data-dt="ql"]');
+  if (e1) e1.textContent = fmt(dis); if (e2){ e2.textContent = fmt(Math.abs(q)); e2.style.color = Math.abs(q)<0.005?"var(--ok)":"var(--bad)"; } if (e3) e3.textContent = q<0?"Excede":"Queda en origen";
+}
+/* Pantalla: Plantilla de salario (menú ☰) */
+function tplOpen(){
+  const t = S.distTpl || {origen:"", rows:[]};
+  S.tplEd = {origen: t.origen || ((S.ctas?.list||[]).find(c=>/n[oó]mina/i.test(c.n))||{}).n || "", ref: t.ref ?? "", rows:(t.rows||[]).map(r=>({...r})), open:{}};
+  S.distMsg = ""; S.distPaste = false;
+  let box = document.getElementById("tplx");
+  if (!box){ box = document.createElement("div"); box.id = "tplx"; box.className = "sheet"; box.setAttribute("role","dialog"); box.setAttribute("aria-label","Plantilla de salario"); document.body.appendChild(box); }
+  box.hidden = false; document.body.classList.add("locked"); tplRender();
+}
+function tplClose(){ S.tplEd = null; S.distPaste = false; S.distMsg = ""; const b = document.getElementById("tplx"); if (b){ b.hidden = true; b.innerHTML = ""; } if (!S.sheet && !S.tx && !S.xl) document.body.classList.remove("locked"); }
+function tplRender(){
+  const box = document.getElementById("tplx"); if (!box || !S.tplEd) return; const d = S.tplEd, y = box.scrollTop;
+  const ref = d.ref==="" || d.ref==null ? d.rows.reduce((a,r)=>a+(+r.m||0),0) : +d.ref;
+  box.innerHTML = `<div class="sheet-in"><div class="sheet-top"><button class="btn" data-act="tplclose" aria-label="Cerrar">←</button><b>Plantilla de salario</b></div>
+    <p class="sub" style="margin:0">Se carga al registrar un ingreso con categoría <b>Salario</b> y marcar “Distribuir salario”. Cada fila se convierte en una transferencia del origen a la cuenta en app.</p>
+    <label class="ds-org" for="ds-ref"><span class="sub">Salario de referencia (para ver si cuadra)</span><input id="ds-ref" type="number" step="0.01" inputmode="decimal" value="${d.ref??""}" placeholder="14146.65"></label>
+    ${distEditorHTML(d, ref, d.origen)}
+    <div class="actions"><button class="btn primary" type="button" data-act="tplsave">Guardar plantilla</button><button class="btn" type="button" data-act="tplclose">Cancelar</button></div></div>`;
+  box.scrollTop = y;
+}
+document.addEventListener("click", async e=>{
+  const a = e.target.closest("[data-act]"); if (!a) return; const act = a.dataset.act;
+  if (act==="tplopen"){ e.stopImmediatePropagation(); if (typeof openDrawer==="function") openDrawer(false); tplOpen(); return; }
+  if (!S.tplEd) return;
+  if (act==="tplclose"){ e.stopImmediatePropagation(); tplClose(); return; }
+  if (act==="tplsave"){ e.stopImmediatePropagation(); distRead(); const d = S.tplEd;
+    const tpl = {origen:d.origen||"", ...(d.ref!==""&&d.ref!=null?{ref:+d.ref}:{}), rows:d.rows.filter(r=>r.r||r.cta||+r.m).map(r=>({r:r.r||"", cta:r.cta||"", m:+r.m||0, ...(r.hint&&!r.cta?{hint:r.hint}:{})}))};
+    S.distTpl = tpl; if (db) await save(()=>db.doc("config/distrib").set(tpl)); tplClose(); return; }
+}, true);
+document.addEventListener("keydown", e=>{ if (e.key==="Escape" && S.tplEd){ e.stopImmediatePropagation(); tplClose(); } }, true);
+(function(){ const d = $("drawer")?.querySelector(".dr-foot"); if (!d) return;
+  const b = document.createElement("button"); b.dataset.act = "tplopen"; b.innerHTML = "<span>🔀</span>Plantilla de salario"; d.before(b); })();
 
 /* ================= Respaldo: exportar / importar ================= */
 const BK_COLS = ["cards","periods","plans","trash","mov","trf"];
