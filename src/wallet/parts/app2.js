@@ -297,7 +297,7 @@ document.addEventListener("submit", async e=>{
     const n=$("ct-n").value.trim(), deseado=parseFloat($("ct-s").value||"0"), t=$("ct-t").checked; if (!n) return;
     const en=$("ct-en")?$("ct-en").value:undefined;
     const look = {...(x.ic?{ic:x.ic}:{}), ...(x.co?{co:x.co}:{})};
-    if (x.nuevo) l.push({n, s:deseado||0, t, ...(en!=null?{en}:{}), ...look});
+    if (x.nuevo) l.push({id:ctaNewId(), n, s:deseado||0, t, ...(en!=null?{en}:{}), ...look});
     else { const old=l[x.i]; const actual=ctaSaldo(old); l[x.i]={...old, n, t, s:Math.round(((+old.s||0)+(deseado-actual))*100)/100}; if (en!=null) l[x.i].en=en; if (n!==old.n){ l[x.i].alias=[...new Set([...(old.alias||[]), old.n])]; const tp=S.distTpl; if (tp && (tp.origen===old.n || (tp.rows||[]).some(r=>r.cta===old.n))){ const nt={...tp, origen: tp.origen===old.n?n:tp.origen, rows:(tp.rows||[]).map(r=>r.cta===old.n?{...r,cta:n}:r)}; S.distTpl=nt; if (db) db.doc("config/distrib").set(nt); } } Object.assign(l[x.i], look);
       if ($("ct-all")?.checked){ const me = l[x.i], lk = {ic: me.ic || ((ctaIcon(old.n).match(/ti-[a-z0-9-]+/)||[])[0]), co: me.co || ctaColor(old.n)}; const g0 = ctaEn(me); l.forEach(o=>{ if (ctaEn(o)===g0) Object.assign(o, lk); }); } }
     S.ctaLogo=false; S.ctaIcQ="";
@@ -483,3 +483,14 @@ document.addEventListener("input", e=>{ if (e.target.id!=="ct-icq") return; S.ct
 document.addEventListener("change", e=>{ if (e.target.id!=="tr-de" || !S.trfEdit) return;
   const a = document.getElementById("tr-a"); if (!a) return; const cur = a.value===e.target.value ? "" : a.value;
   a.innerHTML = trfOpts(cur, e.target.value); });
+
+/* ---- Identificador estable por cuenta (para sincronizar sin duplicados) ---- */
+function ctaNewId(){ return "c"+Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
+function ctaIdFrom(n, usados){ const b = "c_"+String(n||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"_").replace(/^_|_$/g,"").slice(0,40); let id = b, k = 2; while (usados.has(id)) id = b+"_"+(k++); usados.add(id); return id; }
+function ctaEnsureIds(){
+  const l = S.ctas?.list; if (!Array.isArray(l) || !l.length || l.every(c=>c.id)) return;
+  const usados = new Set(l.filter(c=>c.id).map(c=>c.id));
+  const list = l.map(c=>c.id ? c : {id: ctaIdFrom(c.n, usados), ...c});
+  S.ctas = {...S.ctas, list};
+  if (db) db.doc("config/cuentas").set({...S.ctas, list}).catch(()=>{});
+}

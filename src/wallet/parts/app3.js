@@ -943,7 +943,7 @@ document.addEventListener("click", async e=>{
   if (act==="distadd") x.dist.rows.push({r:"", cta:"", m:""});
   if (act==="distdel") x.dist.rows.splice(+a.dataset.i, 1);
   if (act==="distnew"){ const r = x.dist.rows[+a.dataset.i]; if (r?.hint && S.ctas){ const n = r.hint.trim();
-      if (!S.ctas.list.some(c=>c.n===n)){ const list = [...S.ctas.list.map(c=>({...c})), {n, s:0, t:false}]; S.ctas = {...S.ctas, list}; if (db) await save(()=>db.doc("config/cuentas").set({...S.ctas, list})); }
+      if (!S.ctas.list.some(c=>c.n===n)){ const list = [...S.ctas.list.map(c=>({...c})), {id:ctaNewId(), n, s:0, t:false}]; S.ctas = {...S.ctas, list}; if (db) await save(()=>db.doc("config/cuentas").set({...S.ctas, list})); }
       r.cta = n; delete r.hint; S.distMsg = `Cuenta “${n}” creada en $0. Ubícala después en Cuentas.`; } }
   if (act==="distpaste") S.distPaste = !S.distPaste;
   if (act==="distparse"){ const rows = distParse(document.getElementById("ds-txt")?.value); if (rows.length){ x.dist.rows = rows; S.distPaste = false; const sin = rows.filter(r=>!r.cta).length; S.distMsg = `${rows.length} filas cargadas${sin?`; ${sin} sin cuenta encontrada (elígela en la lista)`:""}.`; } else S.distMsg = "No encontré filas con monto. Revisa lo que pegaste."; }
