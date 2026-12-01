@@ -1208,7 +1208,8 @@ async function save(fn){
   try { await fn(); $("sync").textContent = "Guardado"; }
   catch(err){
     try { await new Promise(r=>setTimeout(r,600+Math.random()*600)); await fn(); $("sync").textContent="Guardado"; }
-    catch(e2){ $("sync").textContent = "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo."; }
+    catch(e2){ $("sync").textContent = "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo."; console.error("save", e2);
+      if (typeof avisoGuardado==="function") avisoGuardado("No se pudo guardar el último cambio. Revisa tu conexión e inténtalo de nuevo; si sigue fallando, avísame con este mensaje: " + String(e2?.message||e2).slice(0,120)); }
   }
 }
 
@@ -3302,7 +3303,7 @@ setTimeout(()=>purgeFotos().catch(()=>{}), 8000);
 
 (function(){ const d = $("drawer")?.querySelector(".dr-foot"); if (!d) return;
   const box = document.createElement("div");
-  box.innerHTML = `<div class="dr-sep">Respaldo</div><button data-act="bkexport"><span>⬇️</span>Exportar respaldo</button><button data-act="xlopen"><span>📊</span>Exportar Excel</button>` +
+  box.innerHTML = `<div class="dr-sep">Respaldo</div><button data-act="bkexport"><span>⬇️</span>Exportar respaldo</button><button data-act="xlopen"><span>📊</span>Exportar Excel</button><button data-act="revopen"><span>🩺</span>Revisar datos</button>` +
     (window.MF_PWA ? `<label class="bk-pref">Fotos de tickets<select id="bk-fotos"><option value="nunca">Conservar siempre</option><option value="confirmar">Borrar al confirmar los datos</option><option value="30">Borrar después de 30 días</option></select></label><button data-act="bkverify"><span>🔎</span>Verificar respaldo</button><button data-act="bkimport"><span>⬆️</span>Importar respaldo</button><input type="file" id="bk-file" accept="application/json,.json" hidden><input type="file" id="bk-vfile" accept="application/json,.json" hidden><button data-act="logout"><span>🚪</span>Cerrar sesión</button>` : "");
   d.before(...box.childNodes); })();
 
@@ -3876,6 +3877,84 @@ window.addEventListener("click", async e=>{
     bkcClose(); exportBackup(p1, {fotos:BKC.fotos}); return; }
 }, true);
 document.addEventListener("keydown", e=>{ if (e.key==="Escape" && document.getElementById("bkcx") && !document.getElementById("bkcx").hidden){ e.stopImmediatePropagation(); bkcClose(); } }, true);
+
+/* ================= Revisión de datos (solo lectura) =================
+   Busca registros que afectan saldos pero no cuadran: cuentas inexistentes,
+   nombres repetidos, divisiones que no suman, pagos que no cuadran con el periodo. */
+function revisarDatos(){
+  const L = (S.ctas?.list)||[], base = BASE_CTAS, R = [];
+  const add = (grupo, txt, f) => R.push({grupo, txt, f: f||""});
+  // nombres válidos (nombre + alias) y a cuántas cuentas apunta cada uno
+  const due = {}; L.forEach((c,i)=>[c.n, ...(c.alias||[])].forEach(n=>{ (due[n] = due[n]||new Set()).add(i); }));
+  Object.entries(due).forEach(([n,s])=>{ if (s.size>1) add("Cuentas", `El nombre <b>${esc(n)}</b> pertenece a ${s.size} cuentas (${[...s].map(i=>esc(L[i].n)).join(", ")}); sus movimientos se cuentan en todas.`); });
+  // cuentas borradas: sus movimientos anteriores al borrado ya se traspasaron
+  const borradas = {}; (S.trash||[]).filter(t=>t.tipo==="cta" && t.data?.n).forEach(t=>{ const f = String(t.borrado||"").slice(0,10); [t.data.n, ...(t.data.alias||[])].forEach(n=>{ if (!due[n]) borradas[n] = f > (borradas[n]||"") ? f : borradas[n]; }); });
+  const huerfana = (n, f) => { if (!n || due[n]) return false; if (borradas[n] != null) return f > borradas[n]; return true; };
+  const quien = n => borradas[n]!=null ? `la cuenta borrada <b>${esc(n)}</b>` : `<b>${esc(n)}</b>, que no existe`;
+  // movimientos
+  const ids = {};
+  allMonths().forEach(ym=>{ monthItems(ym).forEach(x=>{
+    if (x.id){ ids[x.id] = (ids[x.id]||0)+1; }
+    if (x.f<=base || x.tdc) return;
+    const d = `${dLong(x.f)} · ${esc(x.cat||"")} ${fmt(+x.m||0)}`;
+    if (Array.isArray(x.ctas) && x.ctas.length){
+      const s = r2(x.ctas.reduce((a,p)=>a+(+p.m||0),0));
+      if (Math.abs(s-(+x.m||0))>0.009) add("Movimientos", `${d}: dividido entre cuentas suma ${fmt(s)} en vez de ${fmt(+x.m||0)}.`, x.f);
+      x.ctas.forEach(p=>{ if (huerfana(p.cta, x.f)) add("Movimientos", `${d}: una parte va a ${quien(p.cta)}; no se resta de ninguna cuenta.`, x.f); });
+    } else if (huerfana(x.cta, x.f)) add("Movimientos", `${d}: usa ${quien(x.cta)}; no afecta ningún saldo.`, x.f);
+    if (!(+x.m>0)) add("Movimientos", `${d}: monto en cero o negativo.`, x.f);
+  }); });
+  Object.entries(ids).forEach(([id,n])=>{ if (n>1) add("Movimientos", `Hay ${n} movimientos con el mismo identificador (${esc(id)}); podría ser un duplicado.`); });
+  // transferencias
+  trfItems().forEach(x=>{ if (x.f<=base) return; const d = `${dLong(x.f)} · ${esc(x.de)} → ${esc(x.a)} ${fmt(+x.m||0)}`;
+    if (x.de===x.a) add("Transferencias", `${d}: origen y destino son la misma cuenta.`, x.f);
+    if (!(+x.m>0)) add("Transferencias", `${d}: monto en cero o negativo.`, x.f);
+    [x.de, x.a].forEach(n=>{ if (huerfana(n, x.f)) add("Transferencias", `${d}: usa ${quien(n)}; el dinero sale o entra de una cuenta que no se suma.`, x.f); }); });
+  // pagos de tarjeta
+  S.periods.forEach(p=>{ const c = card(p.card), nom = esc(c?.nombre||"Tarjeta"), pg = p.pagos||[];
+    const d = `${nom}, periodo con pago ${dLong(p.due||"")}`;
+    pg.forEach(g=>{ if (g.f<=base) return;
+      if (Array.isArray(g.partes) && g.partes.length){ const s = r2(g.partes.reduce((a,q)=>a+(+q.m||0),0));
+        if (Math.abs(s-(+g.m||0))>0.009) add("Pagos de tarjeta", `${d}: el pago de ${fmt(+g.m||0)} está dividido en partes que suman ${fmt(s)}.`, g.f);
+        g.partes.forEach(q=>{ if (huerfana(q.cta, g.f)) add("Pagos de tarjeta", `${d}: una parte sale de ${quien(q.cta)}.`, g.f); });
+      } else if (huerfana(g.cta, g.f)) add("Pagos de tarjeta", `${d}: el pago de ${fmt(+g.m||0)} sale de ${quien(g.cta)}.`, g.f); });
+    if (pg.length){ const s = r2(pg.reduce((a,g)=>a+(+g.m||0),0)), t = r2(total(p));
+      if (s > t + 0.009) add("Pagos de tarjeta", `${d}: pagaste ${fmt(s)} pero el periodo suma ${fmt(t)} (${fmt(s-t)} de más).`, p.due);
+      else if (p.status==="pagado" && s < t - 0.009) add("Pagos de tarjeta", `${d}: está marcado como pagado, pero los pagos registrados suman ${fmt(s)} de ${fmt(t)}.`, p.due);
+      else if (p.status!=="pagado" && s >= t - 0.009 && t>0) add("Pagos de tarjeta", `${d}: ya está cubierto (${fmt(s)}) pero sigue como "${esc(p.status)}".`, p.due); }
+  });
+  // ajustes manuales
+  ((S.ajustes?.items)||[]).forEach(a=>{ if (a.cta && !due[a.cta] && borradas[a.cta]==null) add("Cuentas", `Hay un ajuste de ${fmt(+a.m||0)} a <b>${esc(a.cta)}</b>, que no existe.`); });
+  return R.sort((a,b)=>a.grupo.localeCompare(b.grupo) || String(b.f).localeCompare(String(a.f)));
+}
+function revRender(){
+  let box = document.getElementById("revx");
+  if (!box){ box = document.createElement("div"); box.id = "revx"; box.className = "sheet"; box.setAttribute("role","dialog"); box.setAttribute("aria-label","Revisión de datos"); document.body.appendChild(box); }
+  box.hidden = false; document.body.classList.add("locked");
+  let h;
+  if (!HIST.loaded) h = `<p>Cargando historial…</p>`;
+  else { const R = revisarDatos(), g = {}; R.forEach(r=>(g[r.grupo] = g[r.grupo]||[]).push(r));
+    const t = cuentasTotals();
+    h = `<p class="sub" style="margin-top:0">Revisa los registros posteriores al ${dLong(BASE_CTAS)} que afectan tus saldos. No modifica nada.</p>
+      <p>Balance: <b class="num">${fmt(t.total)}</b> · Todas las cuentas: <b class="num">${fmt(t.todas)}</b></p>` +
+      (R.length ? `<p><b>⚠️ ${R.length} ${R.length===1?"detalle":"detalles"} por revisar</b></p>` + Object.entries(g).map(([k,v])=>`<h3 style="margin:14px 0 6px">${k} (${v.length})</h3><ul class="rev-l">${v.slice(0,100).map(r=>`<li>${r.txt}</li>`).join("")}${v.length>100?`<li class="sub">…y ${v.length-100} más</li>`:""}</ul>`).join("")
+      : `<p><b>✅ Todo cuadra.</b> Todos los movimientos, transferencias y pagos apuntan a cuentas existentes, las divisiones suman su total y los pagos coinciden con sus periodos.</p>`);
+  }
+  box.innerHTML = `<div class="sheet-in"><div class="sheet-top"><button class="btn" data-act="revclose" aria-label="Cerrar">←</button><b>Revisión de datos</b></div><div class="panel">${h}</div></div>`;
+  if (!HIST.loaded) setTimeout(()=>{ if (!box.hidden) revRender(); }, 800);
+}
+document.addEventListener("click", e=>{
+  const a = e.target.closest?.("[data-act]"); if (!a) return;
+  if (a.dataset.act==="revopen"){ e.stopImmediatePropagation(); if (typeof openDrawer==="function") openDrawer(false); revRender(); }
+  if (a.dataset.act==="revclose"){ e.stopImmediatePropagation(); const b = document.getElementById("revx"); if (b){ b.hidden = true; b.innerHTML = ""; } if (!S.sheet && !S.tx && !S.xl) document.body.classList.remove("locked"); }
+}, true);
+
+/* ================= Aviso visible cuando no se puede guardar ================= */
+function avisoGuardado(msg){
+  let t = document.getElementById("save-err");
+  if (!t){ t = document.createElement("div"); t.id = "save-err"; t.className = "bk-toast"; t.setAttribute("role","alert"); document.body.appendChild(t); }
+  t.innerHTML = `<span>⚠️ ${esc(msg)}</span><button class="iconbtn" aria-label="Cerrar" onclick="this.parentNode.remove()">×</button>`;
+}
 
 function updAb(){ const b=$("ab-total"); if (!b) return; const t=cuentasTotals(); b.innerHTML = `Total <b class="num">${fmt(t.total)}</b>`; }
 

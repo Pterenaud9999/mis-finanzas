@@ -1,6 +1,6 @@
 # Genera el <script> de src/wallet/index.html a partir de parts/*.js (sin parches por reemplazo de texto).
 app = open('parts/app.js', encoding='utf-8').read()
-partes = ['icons_ti.js', 'ext.js', 'app2.js', 'app3.js', 'backup.js', 'excel.js', 'ola.js', 'security.js']
+partes = ['icons_ti.js', 'ext.js', 'app2.js', 'app3.js', 'backup.js', 'excel.js', 'ola.js', 'security.js', 'revision.js']
 ext = open('parts/icons_ti.js', encoding='utf-8').read() + open('parts/ext.js', encoding='utf-8').read()
 for p in partes[2:]:
     ext += "\n" + open('parts/' + p, encoding='utf-8').read()

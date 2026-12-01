@@ -582,7 +582,8 @@ async function save(fn){
   try { await fn(); $("sync").textContent = "Guardado"; }
   catch(err){
     try { await new Promise(r=>setTimeout(r,600+Math.random()*600)); await fn(); $("sync").textContent="Guardado"; }
-    catch(e2){ $("sync").textContent = "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo."; }
+    catch(e2){ $("sync").textContent = "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo."; console.error("save", e2);
+      if (typeof avisoGuardado==="function") avisoGuardado("No se pudo guardar el último cambio. Revisa tu conexión e inténtalo de nuevo; si sigue fallando, avísame con este mensaje: " + String(e2?.message||e2).slice(0,120)); }
   }
 }
 

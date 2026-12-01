@@ -165,6 +165,29 @@ async def main():
         check("Reescribir el mes conserva el gasto dividido (ctas)", it and len(it.get("ctas") or []) == 2, it)
         check("…y conserva la marca de tarjeta (tdc)", await pg.evaluate("() => monthItems('2026-11').find(x=>x.id==='m4')?.tdc === 'k1'"))
 
+        print("7. Revisión de datos")
+        r = await pg.evaluate("() => revisarDatos().map(x=>x.txt)")
+        check("Con datos correctos no reporta nada", r == [], r)
+        await pg.evaluate("""async () => { const ym='2026-12'; await writeMonth(ym, [...monthItems(ym),
+            {id:'e1', t:'g', f:'2026-12-01', cat:'X', cta:'NoExiste', m:5, n:''},
+            {id:'e2', t:'g', f:'2026-12-01', cat:'X', cta:'A', m:50, n:'', ctas:[{cta:'A', m:20}, {cta:'B', m:20}]}]);
+          await writeTrfMonth(ym, [...trfMonth(ym), {id:'e3', de:'A', a:'A', m:5, f:'2026-12-01', n:''}]); }""")
+        await esperar(pg, "() => monthItems('2026-12').some(x=>x.id==='e2')")
+        r = await pg.evaluate("() => revisarDatos().map(x=>x.txt)")
+        txt = " | ".join(r)
+        check("Detecta movimiento en cuenta inexistente", "NoExiste" in txt, r)
+        check("Detecta división que no suma el total", "suma" in txt and "en vez de" in txt, r)
+        check("Detecta transferencia a la misma cuenta", "misma cuenta" in txt, r)
+        check("No reporta de más (3 detalles)", len(r) == 3, r)
+        await pg.evaluate("() => { revRender(); }")
+        check("La pantalla Revisar datos se muestra", "3 detalles" in (await pg.inner_text("#revx")))
+
+        print("8. Aviso de guardado")
+        await pg.evaluate("() => save(()=>Promise.reject(new Error('falla simulada')))")
+        await esperar(pg, "() => !!document.getElementById('save-err')", 4000)
+        t = await pg.evaluate("() => document.getElementById('save-err')?.innerText || ''")
+        check("Si un guardado falla, aparece un aviso visible", "No se pudo guardar" in t, t)
+
         check("Sin errores de JavaScript en la página", not errs, errs[:3])
         await b.close()
     srv.shutdown()
