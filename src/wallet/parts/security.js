@@ -154,7 +154,7 @@ document.addEventListener("change", async e=>{
 });
 
 /* ---------- Respaldo: elegir cifrado ---------- */
-const BKC = {open:false, msg:""};
+const BKC = {open:false, msg:"", fotos:false};
 function bkcRender(){
   let box = document.getElementById("bkcx");
   if (!box){ box = document.createElement("div"); box.id = "bkcx"; box.className = "sheet"; box.setAttribute("role","dialog"); box.setAttribute("aria-label","Exportar respaldo"); document.body.appendChild(box); }
@@ -165,18 +165,19 @@ function bkcRender(){
       <label for="bkc-p1">Contraseña del respaldo (mínimo 8 caracteres)<input id="bkc-p1" type="password" autocomplete="new-password"></label>
       <label for="bkc-p2">Confírmala<input id="bkc-p2" type="password" autocomplete="new-password"></label>
       ${BKC.msg?`<p class="tx-warn" style="margin:0">${esc(BKC.msg)}</p>`:""}
+      <label class="bk-chk" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="bkc-fotos" ${BKC.fotos?"checked":""}> Incluir fotos de tickets (más lento y pesado)</label>
       <div class="actions"><button type="button" class="btn primary" data-act="bkcgo">Exportar cifrado</button><button type="button" class="btn" data-act="bkcplain">Exportar sin cifrar</button></div></div></div>`;
   document.getElementById("bkc-p1")?.focus();
 }
 function bkcClose(){ BKC.msg = ""; const b = document.getElementById("bkcx"); if (b){ b.hidden = true; b.innerHTML = ""; } if (!S.sheet && !S.tx && !S.xl) document.body.classList.remove("locked"); }
 window.addEventListener("click", async e=>{
   const a = e.target.closest?.("[data-act]"); if (!a) return; const act = a.dataset.act;
-  if (act==="bkexport"){ e.stopImmediatePropagation(); if (typeof openDrawer==="function") openDrawer(false); BKC.msg = ""; bkcRender(); return; }
+  if (act==="bkexport"){ e.stopImmediatePropagation(); if (typeof openDrawer==="function") openDrawer(false); document.getElementById("bk-toast")?.remove(); BKC.msg = ""; bkcRender(); return; }
   if (act==="bkcclose"){ e.stopImmediatePropagation(); bkcClose(); return; }
-  if (act==="bkcplain"){ e.stopImmediatePropagation(); bkcClose(); exportBackup(); return; }
-  if (act==="bkcgo"){ e.stopImmediatePropagation(); const p1 = document.getElementById("bkc-p1")?.value || "", p2 = document.getElementById("bkc-p2")?.value || "";
+  if (act==="bkcplain"){ e.stopImmediatePropagation(); const f = !!document.getElementById("bkc-fotos")?.checked; BKC.fotos = f; bkcClose(); exportBackup(null, {fotos:f}); return; }
+  if (act==="bkcgo"){ e.stopImmediatePropagation(); BKC.fotos = !!document.getElementById("bkc-fotos")?.checked; const p1 = document.getElementById("bkc-p1")?.value || "", p2 = document.getElementById("bkc-p2")?.value || "";
     if (p1.length < 8){ BKC.msg = "Usa al menos 8 caracteres."; bkcRender(); return; }
     if (p1!==p2){ BKC.msg = "Las contraseñas no coinciden."; bkcRender(); return; }
-    bkcClose(); exportBackup(p1); return; }
+    bkcClose(); exportBackup(p1, {fotos:BKC.fotos}); return; }
 }, true);
 document.addEventListener("keydown", e=>{ if (e.key==="Escape" && document.getElementById("bkcx") && !document.getElementById("bkcx").hidden){ e.stopImmediatePropagation(); bkcClose(); } }, true);
