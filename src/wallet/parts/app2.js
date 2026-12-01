@@ -298,7 +298,7 @@ document.addEventListener("submit", async e=>{
     const en=$("ct-en")?$("ct-en").value:undefined;
     const look = {...(x.ic?{ic:x.ic}:{}), ...(x.co?{co:x.co}:{})};
     if (x.nuevo) l.push({n, s:deseado||0, t, ...(en!=null?{en}:{}), ...look});
-    else { const old=l[x.i]; const actual=ctaSaldo(old); l[x.i]={...old, n, t, s:Math.round(((+old.s||0)+(deseado-actual))*100)/100}; if (en!=null) l[x.i].en=en; if (n!==old.n) l[x.i].alias=[...new Set([...(old.alias||[]), old.n])]; Object.assign(l[x.i], look);
+    else { const old=l[x.i]; const actual=ctaSaldo(old); l[x.i]={...old, n, t, s:Math.round(((+old.s||0)+(deseado-actual))*100)/100}; if (en!=null) l[x.i].en=en; if (n!==old.n){ l[x.i].alias=[...new Set([...(old.alias||[]), old.n])]; const tp=S.distTpl; if (tp && (tp.origen===old.n || (tp.rows||[]).some(r=>r.cta===old.n))){ const nt={...tp, origen: tp.origen===old.n?n:tp.origen, rows:(tp.rows||[]).map(r=>r.cta===old.n?{...r,cta:n}:r)}; S.distTpl=nt; if (db) db.doc("config/distrib").set(nt); } } Object.assign(l[x.i], look);
       if ($("ct-all")?.checked){ const me = l[x.i], lk = {ic: me.ic || ((ctaIcon(old.n).match(/ti-[a-z0-9-]+/)||[])[0]), co: me.co || ctaColor(old.n)}; const g0 = ctaEn(me); l.forEach(o=>{ if (ctaEn(o)===g0) Object.assign(o, lk); }); } }
     S.ctaLogo=false; S.ctaIcQ="";
     await save(()=>db.doc("config/cuentas").set({...(S.ctas||{}), list:l})); S.ctaEdit=null; renderCuentas(); return;
