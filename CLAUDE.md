@@ -14,6 +14,12 @@ cd src/wallet && python3 parts/build.py && cd ../pwa && python3 build_pwa.py
 ```
 Verificar sintaxis del script de index.html con `node -e "new Function(...)"` antes de publicar.
 
+## Pruebas (obligatorias antes de publicar)
+```
+python3 tests/test_saldos.py
+```
+Carga la app compilada en Chrome con datos ficticios y sin Supabase; comprueba saldos, transferencias, pagos (parcial y dividido), renombrar/borrar cuentas y guardado de movimientos. Debe terminar en `N/N pruebas correctas`. Toda función nueva que mueva dinero debe agregar su prueba aquí.
+
 ## Versión dentro de Claude (artefacto "Mis finanzas")
 `src/wallet/index.html` compilado también es la página del artefacto (slug 495cab13-25e1-4c85-9357-8172526dd0e7). Si se publica allí, usa la plantilla con el nombre del usuario sólo en el artefacto, no en el repo.
 

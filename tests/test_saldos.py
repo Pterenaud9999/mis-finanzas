@@ -1,0 +1,174 @@
+"""Pruebas de saldos de Mis finanzas.
+
+Carga la app compilada (index.html de la raíz) en Chrome sin conexión a Supabase,
+con datos ficticios en la caché local, y comprueba que los saldos de las cuentas
+cuadran antes y después de cada operación.
+
+Uso (desde la raíz del repo):  python3 tests/test_saldos.py
+Requiere: pip install playwright  y  Chrome/Chromium (CHROME=/ruta si no está en /usr/bin/google-chrome).
+"""
+import asyncio, json, os, sys, threading, functools, http.server, socketserver
+from playwright.async_api import async_playwright
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CHROME = os.environ.get("CHROME", "/usr/bin/google-chrome")
+
+# ---------- Datos ficticios (fecha base de saldos en la app: 2026-11-19) ----------
+FIX = {
+  "config/cuentas": {"list": [
+    {"id": "a", "n": "A", "s": 1000, "t": True},
+    {"id": "b", "n": "B", "s": 500, "t": True},
+    {"id": "c", "n": "C", "s": 0, "t": False, "alias": ["C viejo"]},
+    {"id": "z", "n": "Z", "s": 0, "t": True},
+  ]},
+  "mov/2026-11": {"items": [
+    {"id": "m1", "t": "g", "f": "2026-11-10", "cat": "X", "cta": "A", "m": 50,  "n": "antes de la base: no cuenta"},
+    {"id": "m2", "t": "g", "f": "2026-11-20", "cat": "X", "cta": "A", "m": 100, "n": ""},
+    {"id": "m3", "t": "i", "f": "2026-11-21", "cat": "Salario", "cta": "B", "m": 300, "n": ""},
+    {"id": "m4", "t": "g", "f": "2026-11-22", "cat": "X", "cta": "A", "m": 80, "n": "con tarjeta: no cuenta", "tdc": "k1"},
+    {"id": "m5", "t": "g", "f": "2026-11-23", "cat": "X", "cta": "A", "m": 90, "n": "dividido", "ctas": [{"cta": "A", "m": 30}, {"cta": "B", "m": 60}]},
+    {"id": "m6", "t": "g", "f": "2026-11-24", "cat": "X", "cta": "C viejo", "m": 20, "n": "nombre anterior"},
+  ]},
+  "mov/2026-12": {"items": [
+    {"id": "m7", "t": "i", "f": "2026-12-01", "cat": "X", "cta": "A", "m": 10.10, "n": ""},
+  ]},
+  "trf/2026-11": {"items": [
+    {"id": "t0", "de": "A", "a": "B", "m": 999, "f": "2026-11-15", "n": "antes de la base"},
+    {"id": "t1", "de": "A", "a": "B", "m": 200, "f": "2026-11-25", "n": ""},
+  ]},
+  "trf/2026-12": {"items": [
+    {"id": "t2", "de": "B", "a": "C", "m": 50, "f": "2026-12-01", "n": ""},
+  ]},
+  "config/ajustes": {"items": [{"cta": "B", "m": -5}]},
+  "cards/k1": {"id": "k1", "nombre": "Tarjeta prueba", "corte": 1, "pago": 20},
+  "periods/p1": {"id": "p1", "card": "k1", "due": "2026-12-20", "status": "abierto",
+                 "items": [{"fecha": "2026-11-22", "concepto": "compra", "monto": 400}]},
+}
+# Saldos esperados, calculados a mano:
+#  A = 1000 -100 -30 -200 +10.10 = 680.10     (m1, m4 y t0 no cuentan)
+#  B = 500 +300 -60 +200 -50 -5  = 885
+#  C = 0 -20 +50                 = 30         (m6 entra por el alias "C viejo")
+ESPERADO = {"A": 680.10, "B": 885, "C": 30, "Z": 0}
+
+class Server(socketserver.ThreadingMixIn, http.server.HTTPServer): daemon_threads = True
+def serve():
+    h = functools.partial(http.server.SimpleHTTPRequestHandler, directory=ROOT)
+    class H(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *a): pass
+    h = functools.partial(H, directory=ROOT)
+    s = Server(("127.0.0.1", 0), h); threading.Thread(target=s.serve_forever, daemon=True).start(); return s
+
+RES = []
+def check(nombre, ok, detalle=""):
+    RES.append(ok); print(("  ✅ " if ok else "  ❌ ") + nombre + ("" if ok else f"  → {detalle}"))
+
+async def saldos(pg):
+    return await pg.evaluate("() => Object.fromEntries((S.ctas?.list||[]).map(c=>[c.n, ctaSaldo(c)]))")
+
+async def esperar(pg, expr, ms=5000):
+    try: await pg.wait_for_function(expr, timeout=ms); return True
+    except Exception: return False
+
+def iguales(a, b): return all(abs(a.get(k, 1e9) - v) < 0.005 for k, v in b.items()) and set(a) == set(b)
+
+async def nueva_pagina(p, url):
+    b = await p.chromium.launch(executable_path=CHROME, args=["--no-sandbox"])
+    ctx = await b.new_context(service_workers="block")
+    pg = await ctx.new_page(); errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    await pg.route("**/*supabase.co/**", lambda r: r.abort())
+    await pg.goto(url)
+    docs = {k: {"data": v, "updated_at": "2026-11-30T00:00:00Z"} for k, v in FIX.items()}
+    await pg.evaluate("""docs => new Promise(ok=>{ const r = indexedDB.open("mis-finanzas",1);
+      r.onupgradeneeded = () => { r.result.createObjectStore("kv"); r.result.createObjectStore("fotos"); };
+      r.onsuccess = () => { const t = r.result.transaction("kv","readwrite");
+        t.objectStore("kv").put({docs, lastSync:null, outbox:[], user:{id:"u-prueba", email:"prueba@ejemplo.com"}}, "state");
+        t.oncomplete = () => { r.result.close(); ok(); }; }; })""", docs)
+    await pg.reload()
+    await esperar(pg, "() => typeof S!=='undefined' && S.ctas?.list?.length===4 && HIST.loaded && S.periods?.length===1 && Object.keys(S.movDb||{}).length===2 && Object.keys(S.trfDb||{}).length===2", 15000)
+    return b, pg, errs
+
+async def enviar_form(pg, form, campos, estado):
+    """Simula el envío de un formulario de la app (data-form) con los campos dados."""
+    await pg.evaluate("""([form, campos, estado]) => { Object.assign(S, estado);
+      const f = document.createElement("form"); f.dataset.form = form; f.hidden = true;
+      for (const [id, v] of Object.entries(campos)){ const i = document.createElement("input"); i.id = id;
+        if (typeof v === "boolean"){ i.type = "checkbox"; i.checked = v; } else i.value = String(v); f.appendChild(i); }
+      document.body.appendChild(f); f.dispatchEvent(new SubmitEvent("submit", {bubbles:true, cancelable:true})); f.remove(); }""", [form, campos, estado])
+
+async def main():
+    srv = serve(); url = f"http://127.0.0.1:{srv.server_address[1]}/index.html"
+    async with async_playwright() as p:
+        b, pg, errs = await nueva_pagina(p, url)
+
+        print("1. Cálculo de saldos")
+        s = await saldos(pg)
+        check("Saldo de cada cuenta = cálculo a mano", iguales(s, ESPERADO), f"{s} ≠ {ESPERADO}")
+        t = await pg.evaluate("() => cuentasTotals()")
+        check("Total (solo cuentas que suman) = A + B + Z", abs(t["total"] - 1565.10) < 0.005, t)
+        check("Todas las cuentas = A + B + C + Z", abs(t["todas"] - 1595.10) < 0.005, t)
+
+        print("2. Transferencias")
+        await enviar_form(pg, "trf", {"tr-de": "A", "tr-a": "Z", "tr-m": "45.50", "tr-f": "2026-12-01", "tr-n": "prueba"}, {"trfEdit": {"nuevo": True}})
+        ok = await esperar(pg, "() => Math.abs(ctaSaldo(S.ctas.list[3]) - 45.5) < 0.005")
+        s = await saldos(pg)
+        check("Nueva transferencia A→Z 45.50 mueve el dinero", ok and abs(s["A"] - 634.60) < 0.005 and abs(s["Z"] - 45.5) < 0.005, s)
+        check("El total no cambia con una transferencia", abs((await pg.evaluate("() => cuentasTotals().total")) - 1565.10) < 0.005)
+        tid = await pg.evaluate("() => trfItems().find(x=>x.n==='prueba')?.id")
+        await enviar_form(pg, "trf", {"tr-de": "A", "tr-a": "Z", "tr-m": "45.50", "tr-f": "2026-11-28", "tr-n": "prueba"},
+                          {"trfEdit": {"id": tid, "f": "2026-12-01"}})
+        ok = await esperar(pg, "() => (S.trfDb['2026-11']?.items||[]).some(x=>x.n==='prueba') && !(S.trfDb['2026-12']?.items||[]).some(x=>x.n==='prueba')")
+        n = await pg.evaluate("() => trfItems().filter(x=>x.n==='prueba').length")
+        donde = await pg.evaluate("() => Object.fromEntries(Object.entries(S.trfDb).map(([k,v])=>[k,(v.items||[]).filter(x=>x.n==='prueba').map(x=>x.f)]))")
+        check("Editar la fecha a otro mes la mueve sin duplicarla", ok and n == 1, f"copias={n} {donde}")
+        check("…y los saldos siguen iguales", abs((await saldos(pg))["Z"] - 45.5) < 0.005)
+
+        print("3. Pagos de tarjeta")
+        await pg.evaluate("() => { const p = S.periods[0]; openPay(p, 'parcial'); S.payForm.m = 150; S.payForm.cta = 'A'; S.payForm.f = '2026-12-01'; return doPay(p, true); }")
+        ok = await esperar(pg, "() => (S.periods[0].pagos||[]).length===1")
+        s = await saldos(pg); st = await pg.evaluate("() => [S.periods[0].status, faltante(S.periods[0])]")
+        check("Pago parcial de 150 desde A descuenta de A", ok and abs(s["A"] - 484.60) < 0.005, s)
+        check("El periodo queda 'parcial' y faltan 250", st[0] == "parcial" and abs(st[1] - 250) < 0.005, st)
+        await pg.evaluate("() => { const p = S.periods[0]; openPay(p, 'total'); S.payForm.f = '2026-12-01'; S.payForm.cta = 'A'; S.payForm.partes = [{cta:'A', m:100}, {cta:'B', m:150}]; return doPay(p, true); }")
+        ok = await esperar(pg, "() => (S.periods[0].pagos||[]).length===2")
+        s = await saldos(pg); st = await pg.evaluate("() => [S.periods[0].status, faltante(S.periods[0])]")
+        check("Pago dividido 100 A + 150 B descuenta de ambas", ok and abs(s["A"] - 384.60) < 0.005 and abs(s["B"] - 735) < 0.005, s)
+        check("El periodo queda 'pagado' y faltan 0", st[0] == "pagado" and abs(st[1]) < 0.005, st)
+
+        print("4. Renombrar cuenta")
+        antes = (await saldos(pg))["C"]
+        await enviar_form(pg, "cta", {"ct-n": "C nueva", "ct-s": str(antes), "ct-t": False}, {"ctaEdit": {"i": 2}})
+        ok = await esperar(pg, "() => S.ctas.list[2].n==='C nueva'")
+        c = await pg.evaluate("() => ({n:S.ctas.list[2].n, alias:S.ctas.list[2].alias, saldo:ctaSaldo(S.ctas.list[2])})")
+        check("Renombrar conserva el saldo (historial por alias)", ok and abs(c["saldo"] - antes) < 0.005, c)
+        check("Guarda los dos nombres anteriores como alias", set(c["alias"] or []) >= {"C viejo", "C"}, c)
+        await enviar_form(pg, "cta", {"ct-n": "C nueva", "ct-s": "100", "ct-t": False}, {"ctaEdit": {"i": 2}})
+        await esperar(pg, "() => Math.abs(ctaSaldo(S.ctas.list[2]) - 100) < 0.005")
+        s = await saldos(pg)
+        check("Corregir 'Saldo actual' a 100 deja la cuenta exactamente en 100", abs(s.get("C nueva", -1) - 100) < 0.005, s)
+
+        print("5. Borrar cuenta")
+        await pg.evaluate("() => ctaBorrar({i:3})")
+        await pg.wait_for_timeout(600)
+        check("No borra una cuenta con saldo si no se indica destino", await pg.evaluate("() => S.ctas.list.some(c=>c.n==='Z')"))
+        tot0 = await pg.evaluate("() => cuentasTotals().total")
+        await pg.evaluate("() => ctaBorrar({i:3}, 'B')")
+        ok = await esperar(pg, "() => !S.ctas.list.some(c=>c.n==='Z')")
+        s = await saldos(pg); tot1 = await pg.evaluate("() => cuentasTotals().total")
+        check("Al borrar Z, su saldo pasa a B", ok and abs(s["B"] - 780.5) < 0.005, s)
+        check("El total no cambia al borrar con traspaso", abs(tot0 - tot1) < 0.005, f"{tot0} → {tot1}")
+        check("La cuenta borrada queda en la Papelera", await esperar(pg, "() => (S.trash||[]).some(t=>t.tipo==='cta')"))
+
+        print("6. Guardado de movimientos")
+        it = await pg.evaluate("""async () => { const ym='2026-11'; await writeMonth(ym, monthItems(ym)); await new Promise(r=>setTimeout(r,300));
+          return monthItems(ym).find(x=>x.id==='m5'); }""")
+        check("Reescribir el mes conserva el gasto dividido (ctas)", it and len(it.get("ctas") or []) == 2, it)
+        check("…y conserva la marca de tarjeta (tdc)", await pg.evaluate("() => monthItems('2026-11').find(x=>x.id==='m4')?.tdc === 'k1'"))
+
+        check("Sin errores de JavaScript en la página", not errs, errs[:3])
+        await b.close()
+    srv.shutdown()
+    print(f"\n{sum(RES)}/{len(RES)} pruebas correctas")
+    sys.exit(0 if all(RES) else 1)
+
+asyncio.run(main())
