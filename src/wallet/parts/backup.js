@@ -1,6 +1,6 @@
 /* ================= Respaldo: exportar / importar ================= */
 const BK_COLS = ["cards","periods","plans","trash","mov","trf"];
-const BK_CFG = ["config/budget","config/wallet","config/efectivo","config/pagos","config/cuentas","config/cats","config/super","config/prefs","config/distrib"];
+const BK_CFG = ["config/budget","config/wallet","config/efectivo","config/pagos","config/cuentas","config/cats","config/super","config/prefs","config/distrib","config/ajustes"];
 function bkOnce(ref){ return new Promise(res=>{ let done=false, un=null; un = ref.onSnapshot(s=>{ if (done) return; done=true; res(s); setTimeout(()=>{ try{ un&&un(); }catch(e){} },0); }, ()=>{ if (!done){ done=true; res(null); } }); }); }
 const blobToDataURL = b => new Promise((ok,ko)=>{ const r = new FileReader(); r.onload=()=>ok(r.result); r.onerror=ko; r.readAsDataURL(b); });
 async function exportBackup(){

@@ -465,6 +465,7 @@ html:root.th-dark.th-green{--bg:#141a0d; --surface:#222a1d; --ink:#eef3ea; --mut
 .ct-ghost{position:fixed;z-index:999;pointer-events:none;opacity:.95;box-shadow:0 10px 24px rgba(0,0,0,.25);border-radius:12px;background:var(--surface);transform:scale(1.03)}
 body.ct-dragging{overscroll-behavior:none}
 .ct-mv{margin:8px 0}
+.con{display:flex;flex-direction:column;gap:8px;margin:6px 0;padding:10px;border:1px solid var(--accent,var(--line));border-radius:12px;background:var(--bg)}.con-f{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.con-f .full{grid-column:1/-1}
 .ds-check{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 4px;padding:9px 12px;border:1px solid var(--line);border-radius:12px;font-weight:600;cursor:pointer}
 .ds-check.on{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,transparent)}.ds-check .sub{font-weight:400;margin-left:auto;font-size:12px}
 .ds{display:flex;flex-direction:column;gap:8px;margin-bottom:8px}.ds-org{display:flex;flex-direction:column;gap:3px}.ds-note{margin:8px 0}
@@ -1592,6 +1593,7 @@ function ctaSaldo(c){
   allMonths().forEach(ym=>{ if (ym < BASE_CTAS.slice(0,7)) return; monthItems(ym).forEach(x=>{ if (x.f>BASE_CTAS && es(x.cta) && !x.tdc) s += x.t==="i" ? C(x.m) : -C(x.m); }); });
   S.periods.forEach(p=>(p.pagos||[]).forEach(g=>{ if (g.f>BASE_CTAS && es(g.cta)) s -= C(g.m); }));
   trfItems().forEach(x=>{ if (x.f>BASE_CTAS){ if (es(x.de)) s -= C(x.m); if (es(x.a)) s += C(x.m); } });
+  ((S.ajustes?.items)||[]).forEach(a=>{ if (es(a.cta)) s += C(a.m); });
   return s/100;
 }
 function cuentasTotals(){
@@ -1624,7 +1626,7 @@ function renderCuentas(){
   h += [...tddCards().map(c=>c.id), "efectivo", ""].map(g=>{
     const its = list.map((c,i)=>({c,i})).filter(o=>ctaEn(o.c)===g); if (!its.length && g==="") return "";
     const tot = its.reduce((a,o)=>a+(o.c.t?ctaSaldo(o.c):0),0), todas = its.reduce((a,o)=>a+ctaSaldo(o.c),0);
-    return `<div class="ct-grp${ctaPref().coll.includes(g)?" coll":""}" data-g="${esc(g)}"><div class="ct-gh"><span>${g==="efectivo"?"💵":g?"💳":"❔"} ${esc(ctaEnName(g))}</span><span class="ct-gt"><span class="num">${mny(tot)}</span>${Math.abs(todas-tot)>=0.005?`<small class="num">con ⊘: ${mny(todas)}</small>`:""}</span><button type="button" class="ct-fold" data-act="ctafold" data-g="${esc(g)}" aria-expanded="${!ctaPref().coll.includes(g)}" aria-label="${ctaPref().coll.includes(g)?"Mostrar":"Ocultar"} cuentas de ${esc(ctaEnName(g))}"><i class="ti ti-chevron-${ctaPref().coll.includes(g)?"down":"up"}"></i></button></div><div class="ct-list">${its.map(o=>rowW(o.c,o.i)).join("") || '<p class="sub ct-empty">Suelta aquí una cuenta</p>'}</div></div>`;
+    return `<div class="ct-grp${ctaPref().coll.includes(g)?" coll":""}" data-g="${esc(g)}"><div class="ct-gh"><span>${g==="efectivo"?"💵":g?"💳":"❔"} ${esc(ctaEnName(g))}</span><span class="ct-gt"><span class="num">${mny(tot)}</span>${Math.abs(todas-tot)>=0.005?`<small class="num">con ⊘: ${mny(todas)}</small>`:""}</span>${g?`<button type="button" class="ct-fold" data-act="conopen" data-g="${esc(g)}" aria-label="Conciliar ${esc(ctaEnName(g))} con el banco" title="Conciliar con el banco"><i class="ti ti-building-bank"></i></button>`:""}<button type="button" class="ct-fold" data-act="ctafold" data-g="${esc(g)}" aria-expanded="${!ctaPref().coll.includes(g)}" aria-label="${ctaPref().coll.includes(g)?"Mostrar":"Ocultar"} cuentas de ${esc(ctaEnName(g))}"><i class="ti ti-chevron-${ctaPref().coll.includes(g)?"down":"up"}"></i></button></div>${S.conG===g&&g?conHTML({g, its:its.map(o=>o.c)}):""}<div class="ct-list">${its.map(o=>rowW(o.c,o.i)).join("") || '<p class="sub ct-empty">Suelta aquí una cuenta</p>'}</div></div>`;
   }).join("") + `
     <div class="actions"><button class="btn sm" data-act="ctanew">+ Agregar cuenta</button></div>
     <p class="sub" style="margin:0">⊘ = no suma al total (igual que el ojo tachado de tu app). Saldos al ${dLong(BASE_CTAS)}; desde ahí se actualizan con tus movimientos y transferencias.</p>`;
@@ -1650,7 +1652,7 @@ function ctaForm(x){
       <div id="ct-icres">${S.ctaIcQ ? catalogHTML(S.ctaIcQ, ic).replace(/data-act="catico"/g,'data-act="ctaico"') : ""}</div>
       ${x.nuevo?"":`<label class="chk" for="ct-all"><input type="checkbox" id="ct-all" ${x._all?"checked":""}> Usar este logotipo en todas las cuentas de <b>${esc(ctaEnName(en))}</b></label>`}</div>`;
   }
-  return h + `<div class="actions full"><button class="btn sm primary" type="submit">Guardar</button><button class="btn sm" type="button" data-act="ctacancel">Cancelar</button>${x.nuevo||S.ctaConfirm?"":`<button class="btn sm danger" type="button" data-act="ctadel">Eliminar</button><button class="linkbtn ct-ledbtn" type="button" data-act="ctaled">${S.ctaLed?"Ocultar movimientos":"Ver movimientos"}</button>`}</div>${!x.nuevo && S.ctaConfirm ? ctaDelHTML(x) : ""}</form>`;
+  return h + `<div class="actions full"><button class="btn sm primary" type="submit">Guardar</button><button class="btn sm" type="button" data-act="ctacancel">Cancelar</button>${x.nuevo||S.ctaConfirm?"":`<button class="btn sm danger" type="button" data-act="ctadel">Eliminar</button><button class="btn sm" type="button" data-act="conopen" data-c="${x.i}">🏦 Conciliar</button><button class="linkbtn ct-ledbtn" type="button" data-act="ctaled">${S.ctaLed?"Ocultar movimientos":"Ver movimientos"}</button>`}</div>${!x.nuevo && S.ctaConfirm ? ctaDelHTML(x) : ""}${!x.nuevo && S.conC===x.i ? conHTML({c:S.ctas.list[x.i]}) : ""}</form>`;
 }
 function ctaDraft(){ const x = S.ctaEdit; if (!x) return; const g = id=>document.getElementById(id);
   if (g("ct-n")) x.n = g("ct-n").value; if (g("ct-s")) x._s = g("ct-s").value; if (g("ct-en")) x._en = g("ct-en").value; if (g("ct-t")) x.t = g("ct-t").checked; if (g("ct-all")) x._all = g("ct-all").checked; }
@@ -1902,6 +1904,7 @@ function ctaLedger(c){
   allMonths().forEach(ym=>{ if (ym < BASE_CTAS.slice(0,7)) return; monthItems(ym).forEach(x=>{ if (x.f>BASE_CTAS && es(x.cta) && !x.tdc) rows.push({f:x.f, d:(x.n||x.cat)+(x.n?` · ${x.cat}`:""), m: x.t==="i" ? +x.m : -x.m, k:x.t==="i"?"Ingreso":"Gasto"}); }); });
   S.periods.forEach(p=>(p.pagos||[]).forEach(g=>{ if (g.f>BASE_CTAS && es(g.cta)) rows.push({f:g.f, d:"Pago "+cname(card(p.card)||{nombre:p.card})+` (vence ${dShort(p.due)})`, m:-(+g.m||0), k:"Pago TDC"}); }));
   trfItems().forEach(x=>{ if (x.f>BASE_CTAS){ if (es(x.de)) rows.push({f:x.f, d:"Transferencia a "+x.a, m:-x.m, k:"Transferencia"}); if (es(x.a)) rows.push({f:x.f, d:"Transferencia de "+x.de, m:+x.m, k:"Transferencia"}); } });
+  ((S.ajustes?.items)||[]).forEach(a=>{ if (es(a.cta)) rows.push({f:a.f, d:a.n||"Ajuste por conciliación", m:+a.m, k:"Ajuste", aj:a.id}); });
   rows.sort((a,b)=>a.f.localeCompare(b.f)); let s = Math.round((+c.s||0)*100); rows.forEach(r=>{ r.m = Math.round(r.m*100)/100; s += Math.round(r.m*100); r.s = s/100; });
   return rows;
 }
@@ -1913,7 +1916,7 @@ function ctaLedgerHTML(c){
   const sinPago = S.periods.filter(p=>p.status==="pagado" && !(p.pagos||[]).length && p.due>=lim);
   let h = `<div class="panel led"><div class="sec-head"><b>Movimientos de ${esc(c.n)}</b><span class="sub">desde el ${dLong(BASE_CTAS)}</span></div>
     <table class="xt num"><tbody><tr><td class="d">${dShort(BASE_CTAS)}</td><td>Saldo inicial</td><td class="n"></td><td class="n"><b>${fmt(+c.s||0)}</b></td></tr>
-    ${rows.map(r=>`<tr><td class="d">${dShort(r.f)}</td><td>${esc(r.d)} <span class="sub">· ${r.k}</span></td><td class="n" style="color:${r.m<0?"var(--bad)":"var(--ok)"}">${r.m<0?"−":"+"}${fmt(Math.abs(r.m))}</td><td class="n">${fmt(r.s)}</td></tr>`).join("")}
+    ${rows.map(r=>`<tr><td class="d">${dShort(r.f)}</td><td>${esc(r.d)} <span class="sub">· ${r.k}</span>${r.aj?` <button type="button" class="ds-x" style="font-size:16px" data-act="ajdel" data-id="${esc(r.aj)}" aria-label="Quitar ajuste">×</button>`:""}</td><td class="n" style="color:${r.m<0?"var(--bad)":"var(--ok)"}">${r.m<0?"−":"+"}${fmt(Math.abs(r.m))}</td><td class="n">${fmt(r.s)}</td></tr>`).join("")}
     </tbody></table>${rows.length?"":'<p class="sub">Ningún movimiento ha tocado esta cuenta desde esa fecha.</p>'}`;
   if (fuera.length) h += `<div class="tx-warn">⚠️ Estos movimientos usan esta cuenta pero tienen fecha del ${dLong(BASE_CTAS)} o antes, así que <b>no se descuentan</b> (se asume que ya estaban en el saldo inicial):<ul>${fuera.map(x=>`<li>${dShort(x.f)} · ${esc(x.n||x.cat)} · ${fmt(+x.m)}</li>`).join("")}</ul></div>`;
   if (sinPago.length) h += `<div class="tx-warn">ℹ️ Estados de cuenta marcados como pagados <b>sin registrar de qué cuenta salió el dinero</b> (no descuentan de ninguna cuenta):<ul>${sinPago.map(p=>`<li>${esc(cname(card(p.card)||{nombre:p.card}))} · vence ${dShort(p.due)} · ${fmt(total(p))}</li>`).join("")}</ul>Ábrelos en la Wallet y usa 💸 Registrar pago.</div>`;
@@ -2053,6 +2056,40 @@ addEventListener("hashchange", ()=>{
   if (location.hash!=="#cuentas" && S._mvIni){ trfFechaSalir(); try{ renderMovs(); }catch(e){} }
   else if (location.hash==="#cuentas" && S.trfView){ trfFechaEntrar(); try{ renderCuentas(); }catch(e){} }
 });
+
+/* ---- Conciliar con el banco ---- */
+function conActual(o){ return o.c ? ctaSaldo(o.c) : Math.round(o.its.reduce((a,c)=>a+ctaSaldo(c)*100,0))/100; }
+function conHTML(o){
+  const act = conActual(o), its = o.its || [o.c];
+  const def = (its.find(c=>/sobrante|diferencia/i.test(c.n)) || its[0] || {}).n || "";
+  return `<div class="con" data-con="${o.c?"c":"g"}"><b>🏦 Conciliar ${esc(o.c ? o.c.n : ctaEnName(o.g))} con el banco</b>
+    <p class="sub" style="margin:0">Según la app: <b class="num" id="con-act" data-v="${act}">${fmt(act)}</b>${o.g?" (todas sus cuentas, incluidas las ⊘)":""}</p>
+    <div class="con-f"><label for="con-real">Saldo real en tu banco<input id="con-real" type="number" step="0.01" inputmode="decimal" placeholder="${act}"></label>
+    <label for="con-f">Fecha<input id="con-f" type="date" value="${todayISO}"></label>
+    ${o.g?`<label class="full" for="con-cta">La diferencia va a<select id="con-cta">${its.map(c=>`<option${c.n===def?" selected":""}>${esc(c.n)}</option>`).join("")}</select></label>`:`<input type="hidden" id="con-cta" value="${esc(o.c.n)}">`}</div>
+    <p class="sub num" id="con-dif" style="margin:0">Escribe el saldo de tu banco para ver la diferencia.</p>
+    <div class="actions"><button type="button" class="btn sm primary" data-act="conok">Registrar ajuste</button><button type="button" class="btn sm" data-act="concancel">Cancelar</button></div>
+    <p class="sub" style="margin:0">El ajuste queda con fecha en el historial de la cuenta y no cuenta como gasto ni ingreso.</p></div>`;
+}
+document.addEventListener("input", e=>{ if (e.target.id!=="con-real") return; const a = +document.getElementById("con-act").dataset.v, r = parseFloat(e.target.value), el = document.getElementById("con-dif"); if (!el) return;
+  if (!Number.isFinite(r)){ el.textContent = "Escribe el saldo de tu banco para ver la diferencia."; return; }
+  const d = Math.round((r-a)*100)/100; el.innerHTML = Math.abs(d)<0.005 ? "✅ Ya cuadra, no hace falta ajuste." : `Diferencia: <b>${d>0?"+":"−"}${fmt(Math.abs(d))}</b> (${d>0?"en el banco hay más":"en el banco hay menos"})`; });
+document.addEventListener("click", async e=>{
+  const a = e.target.closest("[data-act]"); if (!a) return; const act = a.dataset.act;
+  if (act==="conopen"){ e.preventDefault(); e.stopImmediatePropagation(); if (a.dataset.g!=null){ S.conG = S.conG===a.dataset.g ? null : a.dataset.g; S.conC=null; } else { S.conC = +a.dataset.c; S.conG=null; } renderCuentas(); document.getElementById("con-real")?.focus(); return; }
+  if (act==="concancel"){ e.preventDefault(); e.stopImmediatePropagation(); S.conG=null; S.conC=null; renderCuentas(); return; }
+  if (act==="conok"){ e.preventDefault(); e.stopImmediatePropagation();
+    const r = parseFloat(document.getElementById("con-real")?.value), act0 = +document.getElementById("con-act")?.dataset.v, cta = document.getElementById("con-cta")?.value, f = document.getElementById("con-f")?.value || todayISO;
+    if (!Number.isFinite(r) || !cta){ document.getElementById("con-real")?.focus(); return; }
+    const d = Math.round((r-act0)*100)/100; if (Math.abs(d)<0.005){ S.conG=null; S.conC=null; renderCuentas(); return; }
+    const items = [...((S.ajustes?.items)||[]), {id:"a"+Date.now().toString(36)+Math.random().toString(36).slice(2,5), f, cta, m:d, n:"Ajuste por conciliación"+(S.conG?" ("+ctaEnName(S.conG)+")":"")}];
+    S.ajustes = {...(S.ajustes||{}), items}; S.conG=null; S.conC=null; S.ctaEdit=null;
+    if (db) await save(()=>db.doc("config/ajustes").set({items})); renderCuentas(); updAb(); return; }
+  if (act==="ajdel"){ e.preventDefault(); e.stopImmediatePropagation(); const id = a.dataset.id;
+    if (S.ajDel!==id){ S.ajDel=id; a.textContent="¿Quitar?"; return; }
+    const items = ((S.ajustes?.items)||[]).filter(x=>x.id!==id); S.ajustes = {...(S.ajustes||{}), items}; S.ajDel=null;
+    if (db) await save(()=>db.doc("config/ajustes").set({items})); renderCuentas(); updAb(); return; }
+}, true);
 
 /* ================= Registro de transacción (como en tu app) ================= */
 const TK_BASE = [["fv","Frutas y verduras","#2fbf4f"],["prot","Proteína","#c0392b"],["lac","Lácteos","#4d8cf0"],["aba","Abarrotes y granos","#b07d2b"],["beb","Bebidas","#2bb5c4"],["snk","Snacks, dulces y pan","#e67e22"],["limp","Limpieza","#16a085"],["hog","Hogar","#7f8c8d"],["hig","Higiene personal","#9b59b6"],["otro","Otro","#9aa1ad"]];
@@ -3052,7 +3089,7 @@ document.addEventListener("keydown", e=>{ if (e.key==="Escape" && S.tplEd){ e.st
 
 /* ================= Respaldo: exportar / importar ================= */
 const BK_COLS = ["cards","periods","plans","trash","mov","trf"];
-const BK_CFG = ["config/budget","config/wallet","config/efectivo","config/pagos","config/cuentas","config/cats","config/super","config/prefs","config/distrib"];
+const BK_CFG = ["config/budget","config/wallet","config/efectivo","config/pagos","config/cuentas","config/cats","config/super","config/prefs","config/distrib","config/ajustes"];
 function bkOnce(ref){ return new Promise(res=>{ let done=false, un=null; un = ref.onSnapshot(s=>{ if (done) return; done=true; res(s); setTimeout(()=>{ try{ un&&un(); }catch(e){} },0); }, ()=>{ if (!done){ done=true; res(null); } }); }); }
 const blobToDataURL = b => new Promise((ok,ko)=>{ const r = new FileReader(); r.onload=()=>ok(r.result); r.onerror=ko; r.readAsDataURL(b); });
 async function exportBackup(){
@@ -3490,6 +3527,7 @@ render();
   db.collection("mov").onSnapshot(s=>{ const o={}; s.docs.forEach(d=>o[d.id]=d.data()); S.movDb=o; renderMovs(); }, ()=>{});
   db.doc("config/efectivo").onSnapshot(s=>{ S.cash = s.exists ? s.data() : {items:[]}; renderBalance(); }, ()=>{});
   db.doc("config/pagos").onSnapshot(s=>{ S.pagosCfg = s.exists ? s.data() : {star:{}}; renderQuincenas(); }, ()=>{});
+  db.doc("config/ajustes").onSnapshot(s=>{ S.ajustes = s.exists ? s.data() : {items:[]}; renderCuentas(); updAb(); }, ()=>{});
   db.doc("config/cuentas").onSnapshot(s=>{ S.ctas = s.exists ? s.data() : {list:[]}; ctaEnsureIds(); renderCuentas(); updAb(); }, ()=>{});
   db.collection("trf").onSnapshot(s=>{ const o={}; s.docs.forEach(d=>o[d.id]=d.data()); S.trfDb=o; renderCuentas(); updAb(); }, ()=>{});
   db.doc("config/cats").onSnapshot(s=>{ S.catCfg = s.exists ? s.data() : null; renderCategorias(); renderMovs(); }, ()=>{});
