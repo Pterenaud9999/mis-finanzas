@@ -870,7 +870,7 @@ function renderTrash(){
   if (!S.trashOpen){ $("trash").innerHTML = list.length?`<button class="btn sm" data-act="trashopen">Ver papelera</button>`:""; return; }
   $("trash").innerHTML = (list.length ? list.map(t=>{
     const c = card(t.card), d = t.data||{};
-    const desc = t.tipo==="cta" ? `Cuenta <b>${esc(d.n)}</b> <span class="sub">(sus registros siguen en tu historial)</span>` : t.tipo==="trf" ? `Transferencia ${fmt(+d.m)} <span class="sub">(${esc(d.de)} → ${esc(d.a)}, ${d.f?dLong(d.f):""})</span>` : t.tipo==="mov" ? `${esc(d.cat)} · ${d.t==="i"?"+":"−"}${fmt(+d.m)} <span class="sub">(movimiento del ${d.f?dLong(d.f):"—"}${d.n?", "+esc(d.n):""})</span>` : t.tipo==="gasto" ? `${esc(d.concepto)} · ${fmt(+d.monto)} <span class="sub">(${esc(cname(c))}, pago ${t.due?dLong(t.due):"—"})</span>`
+    const desc = t.tipo==="cta" ? `Cuenta <b>${esc(d.n)}</b> <span class="sub">(sus registros siguen en tu historial)</span>` : t.tipo==="trf" ? `Transferencia ${fmt(+d.m)} <span class="sub">(${esc(d.de)} → ${esc(d.a)}, ${d.f?dLong(d.f):""})</span>` : t.tipo==="mov" ? `${esc(d.cat)} · ${d.t==="i"?"+":"−"}${fmt(+d.m)} <span class="sub">(movimiento del ${d.f?dLong(d.f):"—"}${d.n?", "+esc(d.n):""}${(d.distTrf||[]).length?", con "+d.distTrf.length+" transferencias":""})</span>` : t.tipo==="gasto" ? `${esc(d.concepto)} · ${fmt(+d.monto)} <span class="sub">(${esc(cname(c))}, pago ${t.due?dLong(t.due):"—"})</span>`
       : `Periodo ${d.due?dLong(d.due):""} · ${fmt(total(d))} <span class="sub">(${esc(cname(c))}, ${(d.items||[]).length} gastos)</span>`;
     return `<div class="trow"><div>${desc}<div class="sub">Eliminado el ${t.borrado?dLong(t.borrado.slice(0,10)):"—"}</div></div>
       <div class="actions"><button class="btn sm" data-act="restore" data-t="${esc(t.id)}">Restaurar</button>
@@ -1083,7 +1083,7 @@ document.addEventListener("click", async e=>{
       await save(async()=>{
         if (t.tipo==="cta"){ const l=((S.ctas?.list)||[]).map(x=>({...x})); if (!l.some(x=>x.n===t.data.n)) l.splice(Math.min(t.i??l.length, l.length), 0, t.data); await db.doc("config/cuentas").set({...(S.ctas||{}), list:l}); }
         else if (t.tipo==="trf") await writeTrfMonth(t.ym, [...trfMonth(t.ym).filter(y=>y.id!==t.data.id), t.data].sort((a,b)=>a.f.localeCompare(b.f)));
-        else if (t.tipo==="mov"){ await writeMonth(t.ym, [...monthItems(t.ym).filter(y=>y.id!==t.data.id), t.data].sort((a,b)=>a.f.localeCompare(b.f))); await addLinks(t.data); }
+        else if (t.tipo==="mov"){ const dd={...t.data}, dt=dd.distTrf||[]; delete dd.distTrf; await writeMonth(t.ym, [...monthItems(t.ym).filter(y=>y.id!==dd.id), dd].sort((a,b)=>a.f.localeCompare(b.f))); await addLinks(dd); const ids=new Set(dt.map(z=>z.id)); for (const ym of [...new Set(dt.map(z=>z.f.slice(0,7)))]) await writeTrfMonth(ym, [...trfMonth(ym).filter(z=>!ids.has(z.id)), ...dt.filter(z=>z.f.slice(0,7)===ym)].sort((a,b)=>a.f.localeCompare(b.f))); }
         else if (t.tipo==="periodo") await db.doc("periods/"+t.pid).set(t.data);
         else { const P2=S.periods.find(x=>x.id===t.pid);
           if (P2) await db.doc("periods/"+t.pid).update({items:[...(P2.items||[]).map(i=>({...i})), t.data]});
@@ -2291,6 +2291,7 @@ function renderTx(){
     if (x.ticket) h += ticketHTML(x.ticket, mxn);
   } else if (S.txMsg) h += `<p class="sub" style="margin:0">${S.txMsg}</p>`;
   h += `<div class="tx-foot"><button type="button" class="btn primary tx-save" data-act="txsave" ${txValid(x)?"":"disabled"}>${x.nuevo?"Añadir":"Guardar"}</button>
+    ${!x.nuevo && S.txConfirm && distLinked(x.id).length ? `<label class="chk full ds-delchk" for="tx-deltrf"><input type="checkbox" id="tx-deltrf" checked> También borrar sus ${distLinked(x.id).length} transferencias de la distribución (van a la Papelera junto con el salario)</label>` : ""}
     ${x.nuevo?"":`<button type="button" class="btn" data-act="txcopy">Copiar</button><button type="button" class="btn danger" data-act="txdel">${S.txConfirm?"¿Eliminar? Toca otra vez":"Eliminar"}</button>`}</div></div>`;
   box.innerHTML = h; box.scrollTop = keep;
   if (aeId){ const el = document.getElementById(aeId); if (el){ el.focus({preventScroll:true}); try { if (aeSel!=null) el.setSelectionRange(aeSel, aeSel); } catch(e){} } }
@@ -2760,8 +2761,8 @@ document.addEventListener("click", async e=>{
     case "txcopy": { const c = {...JSON.parse(JSON.stringify(x)), nuevo:true, f:todayISO}; delete c.id; S.tx = c; S.txConfirm=false; renderTx(); $("tx").scrollTop=0; return; }
     case "txdel": {
       if (!S.txConfirm){ S.txConfirm=true; renderTx(); return; }
-      const ym = x.f.slice(0,7), old = monthItems(ym).find(y=>y.id===x.id);
-      if (db) await save(async()=>{ await toTrash({tipo:"mov", ym, data:{...old}}); await removeLinks(old); await writeMonth(ym, monthItems(ym).filter(y=>y.id!==x.id)); });
+      const ym = x.f.slice(0,7), old = monthItems(ym).find(y=>y.id===x.id), conTrf = document.getElementById("tx-deltrf")?.checked;
+      if (db) await save(async()=>{ const L = conTrf ? await distRemoveLinked(x.id) : []; await toTrash({tipo:"mov", ym, data:{...old, ...(L.length?{distTrf:L}:{})}}); await removeLinks(old); await writeMonth(ym, monthItems(ym).filter(y=>y.id!==x.id)); });
       closeTx(); return;
     }
     case "txsave": {
@@ -2793,7 +2794,7 @@ document.addEventListener("click", async e=>{
         await writeMonth(ymNew, [...monthItems(ymNew).filter(y=>y.id!==it.id), it].sort((p,q)=>p.f.localeCompare(q.f)));
         await addLinks(it, keep);
         await learnProducts(it);
-        if (x.nuevo && distEs(x)) await distWrite(it);
+        if (distEs(x) && x.dist?.on) await distWrite(it, !x.nuevo);
       });
       closeTx(); if (window.MF_purgeFotos) setTimeout(()=>window.MF_purgeFotos().catch(()=>{}), 1500); return;
     }
@@ -2889,7 +2890,7 @@ function renderDespensa(){
 async function delMovById(id){
   for (const ym of allMonths()){
     const it = monthItems(ym).find(y=>y.id===id);
-    if (it){ await toTrash({tipo:"mov", ym, data:{...it}}); await removeLinks(it); await writeMonth(ym, monthItems(ym).filter(y=>y.id!==id)); return true; }
+    if (it){ const L = await distRemoveLinked(it.id); await toTrash({tipo:"mov", ym, data:{...it, ...(L.length?{distTrf:L}:{})}}); await removeLinks(it); await writeMonth(ym, monthItems(ym).filter(y=>y.id!==id)); return true; }
   }
   return false;
 }
@@ -2901,11 +2902,18 @@ function distOrigen(x){ return x.dist?.origen || x.cta || ""; }
 function distNorm(t){ return String(t||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^a-z0-9]+/g," ").trim(); }
 function distFindCta(t){ const k = distNorm(t); if (!k) return ""; const l = (S.ctas?.list)||[];
   return (l.find(c=>distNorm(c.n)===k) || l.find(c=>{ const n=distNorm(c.n); return n.length>3 && (n.includes(k)||k.includes(n)); }) || {}).n || ""; }
+function distLinked(id){ return id ? trfItems().filter(t=>t.dist===id) : []; }
+async function distRemoveLinked(id){
+  const L = distLinked(id); if (!L.length) return [];
+  for (const ym of [...new Set(L.map(t=>t.f.slice(0,7)))]) await writeTrfMonth(ym, trfMonth(ym).filter(t=>t.dist!==id));
+  return L;
+}
 function distHTML(x){
   if (!distEs(x)) return "";
-  if (!x.nuevo){ const n = trfItems().filter(t=>t.dist===x.id).length;
-    return n ? `<p class="sub ds-note">🔀 Este salario ya se distribuyó en ${n} transferencias (ver Historial de transferencias).</p>` : ""; }
+  if (!x.nuevo && !x.dist){ const L = distLinked(x.id);
+    if (L.length) x.dist = {on:true, edit:true, origen:L[0].de, rows:L.map(t=>({r:String(t.n||"").replace(/^Salario · /,""), cta:t.a, m:t.m})), open:{}}; }
   const d = x.dist;
+  if (d?.edit) return `<p class="sub ds-note">🔀 Transferencias de este salario (${d.rows.length}). Puedes cambiarlas; al guardar se reemplazan.</p><div class="ds">` + distEditorHTML(d, txMXN(x), distOrigen(x)) + `</div>`;
   let h = `<label class="ds-check${d?.on?" on":""}" for="ds-on"><input type="checkbox" id="ds-on" data-act="distoggle" ${d?.on?"checked":""}> Distribuir salario${d?.on?`<span class="sub">Plantilla guardada: ${distTpl().rows.length} rubros</span>`:""}</label>`;
   if (!d?.on) return h;
   return h + distEditorHTML(d, txMXN(x), distOrigen(x));
@@ -2954,16 +2962,17 @@ function distParse(txt){
   });
   return rows;
 }
-async function distWrite(it){
+async function distWrite(it, reemplazar){
   const d = S.tx?.dist; if (!d?.on) return 0;
   const org = d.origen || it.cta, items = d.rows.filter(r=>+r.m>0 && r.cta && r.cta!==org).map((r,k)=>({id:"t"+Date.now().toString(36)+k.toString(36)+Math.random().toString(36).slice(2,4), f:it.f, de:org, a:r.cta, m:Math.round(+r.m*100)/100, n:"Salario · "+(r.r||r.cta), dist:it.id}));
-  if (!items.length) return 0;
-  const ym = it.f.slice(0,7);
-  await writeTrfMonth(ym, [...trfMonth(ym), ...items].sort((a,b)=>a.f.localeCompare(b.f)));
+  const ym = it.f.slice(0,7), old = reemplazar ? distLinked(it.id) : [];
+  const meses = [...new Set([ym, ...old.map(t=>t.f.slice(0,7))])];
+  for (const m of meses){ const base = trfMonth(m).filter(t=>t.dist!==it.id); const nuevo = m===ym ? [...base, ...items] : base;
+    if (m===ym && !items.length && !old.length) continue; await writeTrfMonth(m, nuevo.sort((a,b)=>a.f.localeCompare(b.f))); }
   return items.length;
 }
 function distCheck(x){
-  const d = x.dist; if (!x.nuevo || !distEs(x) || !d?.on) return true;
+  const d = x.dist; if (!distEs(x) || !d?.on) return true;
   distRead();
   const ctas = (S.ctas?.list)||[], org = distOrigen(x);
   if (!org){ d.warn = "Elige la cuenta de origen del salario."; return false; }
