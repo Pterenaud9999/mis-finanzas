@@ -3264,11 +3264,14 @@ async function importBackup(file){
 document.addEventListener("click", e=>{
   const a = e.target.closest("[data-act]"); if (!a) return;
   if (a.dataset.act==="bkexport"){ e.stopImmediatePropagation(); exportBackup(); }
+  if (a.dataset.act==="bkverify"){ e.stopImmediatePropagation(); if (typeof openDrawer==="function") openDrawer(false); $("bk-vfile")?.click(); }
+  if (a.dataset.act==="bkvclose"){ e.stopImmediatePropagation(); const b = document.getElementById("bkv"); if (b){ b.hidden = true; b.innerHTML = ""; } if (!S.sheet && !S.tx && !S.xl) document.body.classList.remove("locked"); }
   if (a.dataset.act==="bkimport"){ e.stopImmediatePropagation(); $("bk-file")?.click(); }
   if (a.dataset.act==="logout" && window.MF_logout){ e.stopImmediatePropagation(); if (confirm("¿Cerrar sesión en este dispositivo?")) window.MF_logout(); }
 }, true);
 document.addEventListener("change", async e=>{ if (e.target.id==="bk-fotos" && db){ S.prefs = {...(S.prefs||{}), fotosBorrar:e.target.value}; await db.doc("config/prefs").set(S.prefs); purgeFotos().catch(()=>{}); return; }
-  if (e.target.id==="bk-file" && e.target.files?.[0]) importBackup(e.target.files[0]); });
+  if (e.target.id==="bk-file" && e.target.files?.[0]) importBackup(e.target.files[0]);
+  if (e.target.id==="bk-vfile" && e.target.files?.[0]){ const f = e.target.files[0]; e.target.value = ""; verifyBackup(f); } });
 /* Recordatorio semanal de respaldo */
 setTimeout(()=>{ if (!window.MF_PWA) return; let last = 0; try { last = +localStorage.getItem("mf-lastBackup")||0; } catch(e){}
   const days = last ? Math.floor((Date.now()-last)/86400000) : null; if (days!==null && days<7) return; if (document.getElementById("bk-prog") || (document.getElementById("bkcx") && !document.getElementById("bkcx").hidden)) return;
@@ -3300,10 +3303,57 @@ setTimeout(()=>purgeFotos().catch(()=>{}), 8000);
 (function(){ const d = $("drawer")?.querySelector(".dr-foot"); if (!d) return;
   const box = document.createElement("div");
   box.innerHTML = `<div class="dr-sep">Respaldo</div><button data-act="bkexport"><span>⬇️</span>Exportar respaldo</button><button data-act="xlopen"><span>📊</span>Exportar Excel</button>` +
-    (window.MF_PWA ? `<label class="bk-pref">Fotos de tickets<select id="bk-fotos"><option value="nunca">Conservar siempre</option><option value="confirmar">Borrar al confirmar los datos</option><option value="30">Borrar después de 30 días</option></select></label><button data-act="bkimport"><span>⬆️</span>Importar respaldo</button><input type="file" id="bk-file" accept="application/json,.json" hidden><button data-act="logout"><span>🚪</span>Cerrar sesión</button>` : "");
+    (window.MF_PWA ? `<label class="bk-pref">Fotos de tickets<select id="bk-fotos"><option value="nunca">Conservar siempre</option><option value="confirmar">Borrar al confirmar los datos</option><option value="30">Borrar después de 30 días</option></select></label><button data-act="bkverify"><span>🔎</span>Verificar respaldo</button><button data-act="bkimport"><span>⬆️</span>Importar respaldo</button><input type="file" id="bk-file" accept="application/json,.json" hidden><input type="file" id="bk-vfile" accept="application/json,.json" hidden><button data-act="logout"><span>🚪</span>Cerrar sesión</button>` : "");
   d.before(...box.childNodes); })();
 
 (async()=>{ try { const d = await claude.use("db"); if (!d) return; d.doc("config/prefs").onSnapshot(sn=>{ S.prefs = sn.exists ? sn.data() : {}; const el = document.getElementById("bk-fotos"); if (el) el.value = fotosModo(); }); } catch(e){} })();
+
+/* ---------- Verificar respaldo: abre, descifra y compara contra la app sin modificar nada ---------- */
+function bkResumen(docs, hist){
+  const col = c => Object.keys(docs).filter(k=>k.startsWith(c+"/"));
+  const toO = x => Array.isArray(x) && typeof toObj==="function" ? toObj(x) : x;
+  const months = new Set([...Object.keys(hist?.months||{}), ...col("mov").map(k=>k.slice(4))]);
+  let movs = 0, neto = 0;
+  months.forEach(ym=>{ const d = docs["mov/"+ym]; const its = d ? (d.items||[]) : (hist?.months?.[ym]||[]).map(toO);
+    movs += its.length; its.forEach(x=>{ const m = +x?.m||0; neto += x?.t==="i" ? m : x?.t==="g" ? -m : 0; }); });
+  const trf = col("trf").reduce((a,k)=>a+((docs[k]?.items)||[]).length, 0);
+  return { "Tarjetas": col("cards").length, "Periodos de tarjeta": col("periods").length, "Planes MSI/MCI": col("plans").length,
+    "Cuentas": (docs["config/cuentas"]?.list||[]).length, "Meses con movimientos": months.size, "Movimientos": movs,
+    "Transferencias": trf, "Neto de movimientos": Math.round(neto*100)/100 };
+}
+async function bkActual(){
+  const docs = {};
+  for (const c of BK_COLS){ const s = await bkOnce(db.collection(c)); (s?.docs||[]).forEach(d=>{ docs[c+"/"+d.id] = d.data(); }); }
+  for (const p of BK_CFG){ const s = await bkOnce(db.doc(p)); if (s?.exists) docs[p] = s.data(); }
+  return bkResumen(docs, {months:HIST.months});
+}
+function bkvShow(html){
+  let box = document.getElementById("bkv");
+  if (!box){ box = document.createElement("div"); box.id = "bkv"; box.className = "sheet"; box.setAttribute("role","dialog"); box.setAttribute("aria-label","Verificar respaldo"); document.body.appendChild(box); }
+  box.hidden = false; document.body.classList.add("locked");
+  box.innerHTML = `<div class="sheet-in"><div class="sheet-top"><button class="btn" data-act="bkvclose" aria-label="Cerrar">←</button><b>Verificar respaldo</b></div><div class="panel">${html}</div></div>`;
+}
+async function verifyBackup(file){
+  bkvShow(`<p>Leyendo ${esc(file.name)}…</p>`);
+  let j;
+  try { j = JSON.parse(await file.text()); } catch(e){ bkvShow(`<p class="tx-warn">❌ El archivo no es un JSON válido (está dañado o incompleto).</p>`); return; }
+  if (j.enc){ const pw = prompt("Este respaldo está cifrado. Escribe su contraseña:"); if (!pw){ bkvShow(`<p>Verificación cancelada.</p>`); return; }
+    bkvShow(`<p>Descifrando…</p>`);
+    try { j = await secDescifrar(j, pw); } catch(e){ bkvShow(`<p class="tx-warn">❌ Contraseña incorrecta o archivo dañado.</p>`); return; } }
+  if (j.app!=="mis-finanzas" || !j.docs){ bkvShow(`<p class="tx-warn">❌ Ese archivo no es un respaldo de Mis finanzas.</p>`); return; }
+  bkvShow(`<p>Comparando con tus datos actuales…</p>`);
+  for (let i=0; i<60 && !HIST.loaded && !HIST.failed; i++) await new Promise(r=>setTimeout(r,500));
+  const R = bkResumen(j.docs, j.hist), A = db && HIST.loaded ? await bkActual() : null;
+  const fmtV = (k,v) => k==="Neto de movimientos" ? fmt(v) : String(v);
+  let dif = 0;
+  const filas = Object.keys(R).map(k=>{ const a = A ? A[k] : null; const ok = a===null || Math.abs(a-R[k])<0.005; if (!ok) dif++;
+    return `<tr><td>${k}</td><td class="n num">${fmtV(k,R[k])}</td><td class="n num">${a===null?"—":fmtV(k,a)}</td><td>${a===null?"":ok?"✅":"⚠️"}</td></tr>`; }).join("");
+  const fotos = Object.keys(j.fotos||{}).length;
+  const fecha = j.fecha ? new Date(j.fecha).toLocaleString("es-MX",{dateStyle:"medium",timeStyle:"short"}) : "—";
+  bkvShow(`<p><b>✅ El respaldo se abre correctamente.</b><br><span class="sub">Creado: ${esc(fecha)} · ${Object.keys(j.docs).length} documentos · ${fotos} fotos</span></p>
+    <table class="tbl" style="width:100%"><tr><th style="text-align:left">Concepto</th><th class="n">Respaldo</th><th class="n">App hoy</th><th></th></tr>${filas}</table>
+    <p class="sub">${!A ? "No se pudieron leer los datos actuales para comparar." : dif ? `${dif} concepto(s) difieren. Es normal si registraste movimientos después de crear el respaldo.` : "Todo coincide con tus datos actuales."} No se modificó nada.</p>`);
+}
 
 /* ================= Exportar Excel (formato de tu Excel de TDC) ================= */
 const XL_ST = { // colores tomados de GASTOS_17-10-26_0.xlsx
