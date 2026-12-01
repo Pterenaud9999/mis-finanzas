@@ -215,6 +215,7 @@
     await idb.put("kv","state",{docs:L.docs,lastSync:L.lastSync,outbox:L.outbox,user:L.user});
     await sync(); await pushFotos();
   };
+  window.MF_logoutAll = async () => { try { await sb.auth.signOut({scope:"global"}); } catch(e){} await idb.clear("kv").catch(()=>{}); await idb.clear("fotos").catch(()=>{}); location.reload(); };
   window.MF_logout = async () => { try { await sb.auth.signOut(); } catch(e){} await idb.clear("kv").catch(()=>{}); await idb.clear("fotos").catch(()=>{}); location.reload(); };
 
   /* ---------- Inicio de sesión ---------- */

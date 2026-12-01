@@ -3,7 +3,7 @@ const BK_COLS = ["cards","periods","plans","trash","mov","trf"];
 const BK_CFG = ["config/budget","config/wallet","config/efectivo","config/pagos","config/cuentas","config/cats","config/super","config/prefs","config/distrib","config/ajustes"];
 function bkOnce(ref){ return new Promise(res=>{ let done=false, un=null; un = ref.onSnapshot(s=>{ if (done) return; done=true; res(s); setTimeout(()=>{ try{ un&&un(); }catch(e){} },0); }, ()=>{ if (!done){ done=true; res(null); } }); }); }
 const blobToDataURL = b => new Promise((ok,ko)=>{ const r = new FileReader(); r.onload=()=>ok(r.result); r.onerror=ko; r.readAsDataURL(b); });
-async function exportBackup(){
+async function exportBackup(pass){
   if (!db) return;
   $("sync").textContent = "Preparando respaldo…";
   const out = {v:1, app:"mis-finanzas", fecha:new Date().toISOString(), docs:{}, hist:{meta:HIST.meta, months:HIST.months}, fotos:{}};
@@ -11,7 +11,7 @@ async function exportBackup(){
   for (const p of BK_CFG){ const s = await bkOnce(db.doc(p)); if (s?.exists) out.docs[p] = s.data(); }
   const ids = new Set(); Object.entries(out.docs).forEach(([k,v])=>{ if (k.startsWith("mov/")) (v.items||[]).forEach(x=>(x.fotos||[]).forEach(id=>ids.add(id))); });
   for (const id of ids){ try { const b = window.MF_fotoBlob ? await window.MF_fotoBlob(id) : await fetch(fotoSrc(id)).then(r=>{ if(!r.ok) throw 0; return r.blob(); }); out.fotos[id] = await blobToDataURL(b); } catch(e){} }
-  const fname = `mis-finanzas-respaldo-${todayISO}.json`, txt = JSON.stringify(out);
+  const fname = `mis-finanzas-respaldo-${todayISO}${pass?"-cifrado":""}.json`, txt = pass ? await secCifrar(JSON.stringify(out), pass) : JSON.stringify(out);
   let dl = null; try { dl = !window.MF_PWA && window.claude?.use ? await window.claude.use("downloads") : null; } catch(e){}
   if (dl){ try { await dl.save({filename:fname, data:txt}); $("sync").textContent = `Respaldo listo: ${Object.keys(out.docs).length} documentos, ${Object.keys(out.fotos).length} fotos`; } catch(e){ $("sync").textContent = "No se guardó el respaldo"; } return; }
   try { localStorage.setItem("mf-lastBackup", String(Date.now())); } catch(e){}
@@ -29,7 +29,9 @@ async function exportBackup(){
 async function importBackup(file){
   if (!window.MF_import) return;
   try {
-    const j = JSON.parse(await file.text());
+    let j = JSON.parse(await file.text());
+    if (j.enc){ const pw = prompt("Este respaldo está cifrado. Escribe su contraseña:"); if (!pw) return;
+      try { j = await secDescifrar(j, pw); } catch(err){ alert("Contraseña incorrecta o archivo dañado."); return; } }
     if (j.app!=="mis-finanzas" || !j.docs){ alert("Ese archivo no es un respaldo de Mis finanzas."); return; }
     if (!confirm(`Importar respaldo del ${String(j.fecha||"").slice(0,10)}: ${Object.keys(j.docs).length} documentos y ${Object.keys(j.fotos||{}).length} fotos. Los datos con el mismo nombre se reemplazan. ¿Continuar?`)) return;
     $("sync").textContent = "Importando…";

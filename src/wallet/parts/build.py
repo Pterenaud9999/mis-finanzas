@@ -17,10 +17,10 @@ app=rep(app,"    const desc = t.tipo===\"mov\" ?","    const desc = t.tipo===\"t
 app=rep(app,"        if (t.tipo===\"mov\") await writeMonth(","        if (t.tipo===\"trf\") await writeTrfMonth(t.ym, [...trfMonth(t.ym).filter(y=>y.id!==t.data.id), t.data].sort((a,b)=>a.f.localeCompare(b.f)));\n        else if (t.tipo===\"mov\") await writeMonth(")
 app=rep(app,"  db.collection(\"trash\").onSnapshot(","  db.doc(\"config/ajustes\").onSnapshot(s=>{ S.ajustes = s.exists ? s.data() : {items:[]}; renderCuentas(); updAb(); }, ()=>{});\n  db.doc(\"config/cuentas\").onSnapshot(s=>{ S.ctas = s.exists ? s.data() : {list:[]}; ctaEnsureIds(); renderCuentas(); updAb(); }, ()=>{});\n  db.collection(\"trf\").onSnapshot(s=>{ const o={}; s.docs.forEach(d=>o[d.id]=d.data()); S.trfDb=o; renderCuentas(); updAb(); }, ()=>{});\n  db.doc(\"config/cats\").onSnapshot(s=>{ S.catCfg = s.exists ? s.data() : null; renderCategorias(); renderMovs(); }, ()=>{});\n  db.collection(\"trash\").onSnapshot(")
 exec(open('parts/patch2.py',encoding='utf-8').read())
-ext = ext + "\n" + open('parts/app2.js').read() + "\n" + open('parts/app3.js').read() + "\n" + open('parts/backup.js').read() + "\n" + open('parts/excel.js').read() + "\n" + open('parts/ola.js').read() + "\nfunction updAb(){ const b=$(\"ab-total\"); if (!b) return; const t=cuentasTotals(); b.innerHTML = `Total <b class=\"num\">${fmt(t.total)}</b>`; }\n"
+ext = ext + "\n" + open('parts/app2.js').read() + "\n" + open('parts/app3.js').read() + "\n" + open('parts/backup.js').read() + "\n" + open('parts/excel.js').read() + "\n" + open('parts/ola.js').read() + "\n" + open('parts/security.js').read() + "\nfunction updAb(){ const b=$(\"ab-total\"); if (!b) return; const t=cuentasTotals(); b.innerHTML = `Total <b class=\"num\">${fmt(t.total)}</b>`; }\n"
 marker="/* ---------- Datos ---------- */"
 app=app.replace(marker, ext+"\n"+marker)
 s=open('index.html').read()
-a=s.index("<script>")+len("<script>"); b=s.index("</script>")
+a=s.index("<script>")+len("<script>"); b=s.index("</script>", a)
 s=s[:a]+"\n"+app+s[b:]
 open('index.html','w').write(s)
