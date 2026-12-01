@@ -1,8 +1,8 @@
-const STATUS = [["abierto","Abierto"],["apartado50","Apartado 50%"],["apartado","Apartado"],["riesgo","En riesgo"],["pagado","Pagado"]];
+const STATUS = [["abierto","Abierto"],["apartado50","Apartado 50%"],["apartado","Apartado"],["riesgo","En riesgo"],["parcial","Pago parcial"],["pagado","Pagado"]];
 const FRECS = [["quincenal","Cada quincena"],["mensual","Cada mes"],["extra","Extraordinario"]];
 const S = {cards:[], periods:[], plans:[], budget:null, wallet:null, bdraft:null, tab:"TDC", wf:"uso", picking:false,
   sel:null, sheet:false, yr:"todo", openP:null, editing:false, editRow:null, addRow:null, chDate:null, newPer:false,
-  confirmDel:null, confirmRow:null, ruleEdit:false, budgetEdit:false, scrollBottom:false, trash:[], trashOpen:false, confirmTrash:null, apDraft:null};
+  confirmDel:null, confirmRow:null, ruleEdit:false, budgetEdit:false, scrollBottom:false, trash:[], trashOpen:false, confirmTrash:null, apDraft:null, movDb:{}, cash:null, pagosCfg:null};
 let db = null;
 
 const $ = id => document.getElementById(id);
@@ -20,7 +20,7 @@ const dLong = s => { const d=parseD(s); return d.getDate()+" "+MES[d.getMonth()]
 const monthAdd = (ym,n) => { const [y,m]=ym.split("-").map(Number); const d=new Date(y,m-1+n,1); return MES[d.getMonth()]+" "+d.getFullYear(); };
 const total = p => (p.items||[]).reduce((a,i)=>a+(+i.monto||0),0);
 const card = id => S.cards.find(c=>c.id===id);
-const cname = c => c ? (c.nombre+(c.producto?" "+c.producto:"")) : "";
+const cname = c => c ? (c.producto && c.producto.toLowerCase().startsWith(c.nombre.toLowerCase()) ? c.producto : c.nombre+(c.producto?" "+c.producto:"")) : "";
 
 // Próxima fecha a partir de la última conocida: mismo día cada mes
 function nextDate(s){
@@ -52,8 +52,8 @@ function dueTag(p){
   return `<span class="tag${n<=5?" late":""}">Vence ${dShort(p.due)} · ${n} d</span>`;
 }
 function cardUsage(c){
-  const unpaid = S.periods.filter(p=>p.card===c.id && p.status!=="pagado").reduce((a,p)=>a+total(p),0);
-  const msi = S.plans.filter(p=>p.card===c.id && p.kind==="msi").reduce((a,p)=>a+Math.max(0,(p.total-p.pagados))*p.cuota,0);
+  const unpaid = S.periods.filter(p=>p.card===c.id && p.status!=="pagado").reduce((a,p)=>a+faltante(p),0);
+  const msi = S.plans.filter(p=>p.card===c.id && p.kind==="msi" && !p.movId).reduce((a,p)=>a+Math.max(0,(p.total-p.pagados))*p.cuota,0);
   const hasD = c.dispBanco!=null && c.dispBanco!=="", hasS = c.saldoBanco!=null && c.saldoBanco!=="";
   const used = hasS ? +c.saldoBanco : hasD ? (c.limite||0)-(+c.dispBanco) : unpaid+msi;
   const disp = hasD ? +c.dispBanco : (c.limite||0)-used;
@@ -65,17 +65,17 @@ const isUso = c => c.enUso !== false;
 /* ---------- Resumen y próximos pagos ---------- */
 function renderSummary(){
   const open = S.periods.filter(p=>p.status!=="pagado" && dayDiff(p.due)<=45);
-  const due = open.reduce((a,p)=>a+total(p),0);
+  const due = open.reduce((a,p)=>a+faltante(p),0);
   const set = open.reduce((a,p)=>a+(p.status==="apartado"?total(p):p.status==="apartado50"?total(p)/2:0),0);
   $("t-due").textContent = fmt0(due); $("t-set").textContent = fmt0(set); $("t-gap").textContent = fmt0(due-set);
   $("t-gap-w").classList.toggle("bad", due-set>0);
 }
 function renderNext(){
-  const list = S.periods.filter(p=>p.status!=="pagado" && total(p)>0).sort((a,b)=>parseD(a.due)-parseD(b.due));
+  const list = S.periods.filter(p=>p.status!=="pagado" && faltante(p)>0 && (dayDiff(p.due)<=62 || p.status==="parcial")).sort((a,b)=>parseD(a.due)-parseD(b.due));
   $("next").innerHTML = list.length ? list.map(p=>{
     const c = card(p.card)||{nombre:p.card,color:"#888"};
     return `<div class="row"><button class="linkbtn t" data-open="${esc(p.card)}"><span class="dot" style="background:${esc(c.color)}"></span> ${esc(c.nombre)} <span class="sub">${esc(c.producto||"")}</span> <span aria-hidden="true" class="sub">›</span></button>
-      <div class="m num">${fmt(total(p))}</div><div class="s">${statusSelect(p)} ${dueTag(p)}</div></div>`;
+      <div class="m num">${fmt(faltante(p))}${p.status==="parcial"?`<div class="sub">de ${fmt(total(p))}</div>`:""}</div><div class="s">${statusSelect(p)} ${dueTag(p)}</div></div>`;
   }).join("") : `<p class="empty">No hay pagos pendientes.</p>`;
 }
 
@@ -95,7 +95,7 @@ function cardFace(c){
   const bottom = c.tipo==="TDC"
     ? `<div><div class="wsmall">${u.banco?"Saldo (banco)":"Comprometido"}</div><div class="wbig num">${fmt0(u.used)}</div></div>
        <div style="text-align:right"><div class="wsmall">Línea ${fmt0(c.limite||0)}</div><div class="wsmall">Uso ${Math.round(u.pct*100)}%</div></div>`
-    : `<div><div class="wsmall">Saldo</div><div class="wbig num">${c.saldo!=null?fmt0(c.saldo):"Sin capturar"}</div></div>
+    : `<div><div class="wsmall">Saldo</div><div class="wbig num">${tddSaldo(c)!=null?fmt0(tddSaldo(c)):"Sin capturar"}</div></div>
        <div style="text-align:right" class="wsmall">${esc(c.uso||"")}</div>`;
   return `<div class="wtop"><div><div class="wname">${esc(c.nombre)}</div><div class="wsmall">${esc(c.producto||"")}</div></div><div class="wright">${badges}<span class="wkind">${esc(c.tipo)}</span></div></div>
     ${c.tipo==="TDC"?'<div class="chip"></div>':""}<div class="wbot">${bottom}</div>`;
@@ -104,10 +104,10 @@ function renderStack(){
   ["uso","sin","mostrar"].forEach(k=>$("wf-"+k).setAttribute("aria-pressed", S.wf===k));
   const list = visibleCards(), view = S.wallet?.vista || "chica";
   ["chica","grande","lista"].forEach(k=>$("wv-"+k).setAttribute("aria-pressed", view===k));
-  $("stack").className = "stack v-"+view;
+  $("stack").className = "stack v-"+view + ((()=>{ try { return cfgGet().ola; } catch(e){ return false; } })() ? " ola-tactil" : "");
   if (view==="lista"){
     $("stack").innerHTML = list.map(c=>{ const u=cardUsage(c);
-      const right = c.tipo==="TDC" ? `<span class="num"><b>${fmt0(u.used)}</b> <span class="sub">/ ${fmt0(c.limite||0)}</span></span>` : `<b class="num">${c.saldo!=null?fmt0(c.saldo):"—"}</b>`;
+      const right = c.tipo==="TDC" ? `<span class="num"><b>${fmt0(u.used)}</b> <span class="sub">/ ${fmt0(c.limite||0)}</span></span>` : `<b class="num">${tddSaldo(c)!=null?fmt0(tddSaldo(c)):"—"}</b>`;
       return `<button class="lrow" data-card="${esc(c.id)}"><span class="lsw" style="background:${esc(c.fondo||c.color)}"></span><span class="lname">${esc(cname(c))}${c.congelada?' <span class="chipst under">Congelada</span>':""}</span>${right}</button>`;}).join("")
       || `<p class="empty">No hay tarjetas con este filtro.</p>`;
   } else
@@ -129,14 +129,17 @@ function renderStack(){
     $("w-foot").innerHTML = `<div class="kv num"><div><span>Tarjetas de crédito</span><b>${all.length} <span class="sub">(${all.filter(isUso).length} en uso)</span></b></div>
       <div><span>Línea total</span><b>${fmt0(lin)}</b></div><div><span>Disponible total</span><b>${fmt0(lin-used)}</b></div></div>`;
   } else {
-    const s = all.reduce((a,c)=>a+(+c.saldo||0),0);
-    $("w-foot").innerHTML = `<div class="kv num"><div><span>Cuentas de débito</span><b>${all.length}</b></div><div><span>Saldo capturado</span><b>${fmt0(s)}</b></div><div><span>Sin saldo capturado</span><b>${all.filter(c=>c.saldo==null).length}</b></div></div>`;
+    const s = all.reduce((a,c)=>a+(+tddSaldo(c)||0),0);
+    $("w-foot").innerHTML = `<div class="kv num"><div><span>Cuentas de débito</span><b>${all.length}</b></div><div><span>Saldo capturado</span><b>${fmt0(s)}</b></div><div><span>Sin saldo capturado</span><b>${all.filter(c=>tddSaldo(c)==null).length}</b></div></div>`;
   }
 }
 
 /* ---------- Detalle de tarjeta (pantalla completa) ---------- */
 function rowForm(pid,it){
-  const del = it ? `<button class="btn danger" type="button" data-act="delrow" data-p="${esc(pid)}" data-i="${it.i}">${S.confirmRow===pid+":"+it.i?"Confirmar eliminar":"Eliminar"}</button>` : "";
+  const conf = it && S.confirmRow===pid+":"+it.i;
+  const del = !it ? "" : (conf && it.movId) ? `<div class="full tx-warn" role="alert">💡 <b>Este gasto también está registrado en Inicio.</b> Si el gasto no existió, elimínalo de los dos lados. Si solo el banco no lo cobró en este periodo, quítalo solo de la Wallet.${/^\d+\/\d+ /.test(it.concepto||"")?" <br>Al quitarlo de Inicio se borra la compra completa con todas sus mensualidades.":""}
+      <div class="actions"><button class="btn sm danger" type="button" data-act="delrow" data-mode="ambos" data-p="${esc(pid)}" data-i="${it.i}">También de Inicio</button><button class="btn sm" type="button" data-act="delrow" data-mode="wallet" data-p="${esc(pid)}" data-i="${it.i}">Solo de la Wallet</button></div></div>`
+    : `<button class="btn danger" type="button" data-act="delrow" data-p="${esc(pid)}" data-i="${it.i}">${conf?"Confirmar eliminar":"Eliminar"}</button>`;
   return `<form class="f" data-form="row" data-p="${esc(pid)}" data-i="${it?it.i:""}">
     <label class="full" for="rf-concepto">Concepto<input id="rf-concepto" required maxlength="80" value="${esc(it?.concepto||"")}"></label>
     <label for="rf-fecha">Fecha de compra<input id="rf-fecha" type="date" value="${esc(it?.fecha||todayISO)}"></label>
@@ -150,16 +153,19 @@ function periodTab(p){
     <span class="pd">${dLong(p.due)}${p.fechaRevisar?' <span class="rev" title="Fecha por revisar">!</span>':""}</span>
     <span class="pn">${items.length} mov.</span><span class="pm num">${fmt(total(p))}</span></button>`;
   if (!open) return h + `</div>`;
-  h += `<div class="ptab-b"><div class="ptab-st">${statusSelect(p,true)}${p.fechaRevisar?'<span class="chipst under">Fecha por revisar</span>':""}</div><table class="xt">` + items.map(it =>
+  h += `<div class="ptab-b"><div class="ptab-st">${statusSelect(p,true)}${p.fechaRevisar?'<span class="chipst under">Fecha por revisar</span>':""}${p.fechaEstimada?`<span class="chipst under">Fecha estimada · antes ${dLong(p.dueOriginal)}</span>`:""}</div><table class="xt">` + items.map(it =>
     (S.editRow && S.editRow.p===p.id && S.editRow.i===it.i)
       ? `<tr><td colspan="3" class="ef-cell">${rowForm(p.id,it)}</td></tr>`
-      : `<tr class="r" tabindex="0" data-act="editrow" data-p="${id}" data-i="${it.i}"><td class="d">${it.fecha?dShort(it.fecha):"—"}</td><td>${esc(it.concepto)}</td><td class="n num">${fmt(+it.monto)}</td></tr>`).join("") + `</table>`;
+      : `<tr class="r" tabindex="0" data-act="editrow" data-p="${id}" data-i="${it.i}"><td class="d">${it.fecha?dShort(it.fecha):"—"}</td><td>${esc(it.concepto)}${it.pagoId?' <span class="paid-tag">✓ pagado</span>':""}</td><td class="n num${it.pagoId?" paid":""}">${fmt(+it.monto)}</td></tr>`).join("") + `</table>`;
   if (!items.length) h += `<div class="ef sub">Sin gastos en este periodo.</div>`;
   if (S.addRow===p.id) h += `<div class="ef">${rowForm(p.id,null)}</div>`;
   if (S.chDate===p.id) h += `<form class="f ef" data-form="chdate" data-p="${id}"><label for="cd-date">Nueva fecha límite<input id="cd-date" type="date" required value="${esc(p.due)}"></label>
     <div class="actions" style="align-items:flex-end"><button class="btn primary" type="submit">Guardar</button><button class="btn" type="button" data-act="cancel">Cancelar</button></div></form>`;
-  h += `<div class="blk-a"><button class="btn sm primary" data-act="addrow" data-p="${id}">+ Agregar gasto</button><button class="btn sm" data-act="chdate" data-p="${id}">Cambiar fecha</button>
-    <button class="btn sm danger" data-act="delper" data-p="${id}">${S.confirmDel===p.id?"Confirmar eliminar":"Eliminar periodo"}</button></div></div>`;
+  h += pagosHTML(p);
+  h += `<div class="blk-a"><button class="btn sm primary" data-act="addrow" data-p="${id}">+ Agregar gasto</button><button class="btn sm" data-act="paynew" data-p="${id}">💸 Registrar pago</button><button class="btn sm" data-act="chdate" data-p="${id}">Cambiar fecha</button>
+    <button class="btn sm danger" data-act="delper" data-p="${id}">${S.confirmDel===p.id?"Confirmar eliminar":"Eliminar periodo"}</button></div>${S.confirmDel===p.id && (p.items||[]).some(i=>i.movId) ? (()=>{ const n = (p.items||[]).filter(i=>i.movId).length;
+      return `<div class="ef tx-warn" role="alert">💡 <b>Este periodo tiene ${n} gasto${n>1?"s":""} registrado${n>1?"s":""} también en Inicio.</b> ¿Qué hago con ${n>1?"ellos":"él"}? Si la fecha estaba mal, muévelos al siguiente periodo.
+      <div class="actions"><button class="btn sm primary" data-act="delper" data-mode="mover" data-p="${id}">Mover al siguiente periodo</button><button class="btn sm danger" data-act="delper" data-mode="ambos" data-p="${id}">Eliminar también de Inicio</button><button class="btn sm" data-act="delper" data-mode="wallet" data-p="${id}">Solo quitar de la Wallet</button><button class="btn sm" data-act="cancel">Cancelar</button></div></div>`; })() : ""}</div>`;
   return h + `</div>`;
 }
 function infoGrid(c){
@@ -185,7 +191,7 @@ function renderDetail(){
   box.className = "sheet"; box.setAttribute("role","dialog"); box.setAttribute("aria-label","Detalle de "+cname(c));
   document.body.classList.add("locked");
   const keep = box.scrollTop, pl = $("plist"), keepL = pl ? pl.scrollTop : 0;
-  let h = `<div class="sheet-in"><div class="sheet-top"><button class="btn" data-act="closesheet">← Wallet</button><span class="mini" style="background:${esc(c.fondo||c.color)}"></span><b>${esc(cname(c))}</b></div><div class="panel">`;
+  let h = `<div class="sheet-in"><div class="sheet-top"><button class="btn" data-act="closesheet">← ${S.backView?({balance:"Balance",calendario:"Calendario",inicio:"Inicio",cuentas:"Cuentas"})[S.backView]||"Volver":"Wallet"}</button><span class="mini" style="background:${esc(c.fondo||c.color)}"></span><b>${esc(cname(c))}</b></div><div class="panel">`;
   if (c.tipo==="TDC"){
     const u = cardUsage(c);
     const plans = S.plans.filter(p=>p.card===c.id);
@@ -206,7 +212,7 @@ function renderDetail(){
       <div class="actions" style="align-items:flex-end"><button class="btn primary" type="submit">Crear</button><button class="btn" type="button" data-act="cancel">Cancelar</button></div></form>`;
     h += `<div class="sub" style="margin-bottom:-6px">↑ más antiguos · más recientes ↓</div><div class="plist" id="plist">${per.map(periodTab).join("") || `<p class="empty">${all.length?"No hay periodos con este filtro.":"Sin periodos. Crea uno con “Nuevo periodo”."}</p>`}</div>`;
   } else {
-    h += `<div class="info"><div><span>Saldo</span><b class="num">${c.saldo!=null?fmt(c.saldo):"Sin capturar"}</b></div><div><span>Uso</span><b>${esc(c.uso||"—")}</b></div><div><span>Beneficio</span><b>${esc(c.beneficio||"—")}</b></div>
+    h += `<div class="info"><div><span>Saldo</span><b class="num">${tddSaldo(c)!=null?fmt(tddSaldo(c)):"Sin capturar"}</b></div><div><span>Uso</span><b>${esc(c.uso||"—")}</b></div><div><span>Beneficio</span><b>${esc(c.beneficio||"—")}</b></div>
       <div><span>Contactless</span><b>${c.contactless==null?"—":c.contactless?"Sí":"No"}</b></div><div><span>Congelada</span><b>${c.congelada?"Sí":"No"}</b></div><div><span>Estado</span><b>${isUso(c)?"En uso":"Sin uso"}</b></div></div>
       ${apartadosHTML(c)}
       <div class="actions"><button class="btn sm" data-act="editcard">${S.editing?"Cerrar edición":"Editar cuenta"}</button></div>`;
@@ -218,6 +224,7 @@ function renderDetail(){
   if (nl){ nl.scrollTop = S.scrollBottom ? nl.scrollHeight : keepL; S.scrollBottom = false; }
 }
 function apartadosHTML(c){
+  if (tddCtas(c).length) return tddCtasHTML(c);
   const ap = c.apartados||[]; if (!ap.length) return "";
   const sum = ap.reduce((a,x)=>a+(+x.saldo||0),0), libre = (+c.saldo||0)-sum;
   return `<div><div class="sec-head"><b>Apartados</b><span class="sub num">${fmt(sum)} apartado · ${fmt(libre)} sin asignar</span></div>
@@ -234,7 +241,7 @@ function cardForm(c){
        <label for="e-pni">Pago para no generar intereses<input id="e-pni" type="number" step="0.01" placeholder="Opcional" value="${c.pagoNoInt??""}"></label>
        <label for="e-corte">Última fecha de corte<input id="e-corte" type="date" value="${esc(c.fechaCorte||"")}"></label>
        <label for="e-flim">Última fecha límite de pago<input id="e-flim" type="date" value="${esc(c.fechaLimite||"")}"></label>`
-    : `<label for="e-saldo">Saldo total de la cuenta<input id="e-saldo" type="number" step="0.01" value="${c.saldo??""}"></label>
+    : tddLinkHTML(c) + `<label for="e-saldo">Saldo manual (solo si no eliges cuentas arriba)<input id="e-saldo" type="number" step="0.01" value="${c.saldo??""}"></label>
        <div class="full"><div class="sub">Apartados / cajitas dentro de esta cuenta</div><table class="bt"><tbody>${(S.apDraft||[]).map((a,i)=>`<tr><td><input id="ap-n-${i}" aria-label="Nombre del apartado" data-ap="${i}" data-k="nombre" value="${esc(a.nombre)}"></td><td style="width:110px"><input id="ap-s-${i}" aria-label="Saldo del apartado" type="number" step="0.01" data-ap="${i}" data-k="saldo" value="${a.saldo??""}"></td><td class="x"><button type="button" class="iconbtn" data-act="delap" data-i="${i}" aria-label="Quitar apartado">×</button></td></tr>`).join("")}</tbody></table>
        <button type="button" class="btn sm" data-act="addap">+ Agregar apartado</button></div>`) +
     `<label for="e-ben">Beneficio<input id="e-ben" maxlength="40" value="${esc(c.beneficio||"")}"></label>
@@ -251,7 +258,7 @@ function renderTrash(){
   if (!S.trashOpen){ $("trash").innerHTML = list.length?`<button class="btn sm" data-act="trashopen">Ver papelera</button>`:""; return; }
   $("trash").innerHTML = (list.length ? list.map(t=>{
     const c = card(t.card), d = t.data||{};
-    const desc = t.tipo==="gasto" ? `${esc(d.concepto)} · ${fmt(+d.monto)} <span class="sub">(${esc(cname(c))}, pago ${t.due?dLong(t.due):"—"})</span>`
+    const desc = t.tipo==="cta" ? `Cuenta <b>${esc(d.n)}</b> <span class="sub">(sus registros siguen en tu historial)</span>` : t.tipo==="trf" ? `Transferencia ${fmt(+d.m)} <span class="sub">(${esc(d.de)} → ${esc(d.a)}, ${d.f?dLong(d.f):""})</span>` : t.tipo==="mov" ? `${esc(d.cat)} · ${d.t==="i"?"+":"−"}${fmt(+d.m)} <span class="sub">(movimiento del ${d.f?dLong(d.f):"—"}${d.n?", "+esc(d.n):""}${(d.distTrf||[]).length?", con "+d.distTrf.length+" transferencias":""})</span>` : t.tipo==="gasto" ? `${esc(d.concepto)} · ${fmt(+d.monto)} <span class="sub">(${esc(cname(c))}, pago ${t.due?dLong(t.due):"—"})</span>`
       : `Periodo ${d.due?dLong(d.due):""} · ${fmt(total(d))} <span class="sub">(${esc(cname(c))}, ${(d.items||[]).length} gastos)</span>`;
     return `<div class="trow"><div>${desc}<div class="sub">Eliminado el ${t.borrado?dLong(t.borrado.slice(0,10)):"—"}</div></div>
       <div class="actions"><button class="btn sm" data-act="restore" data-t="${esc(t.id)}">Restaurar</button>
@@ -265,15 +272,19 @@ function renderPlans(){
   const list = S.plans.slice().sort((a,b)=>(a.orden||0)-(b.orden||0));
   let rest = 0;
   $("plans").innerHTML = list.length ? list.map(p=>{
+    if (p.movId){ const its = S.periods.flatMap(q=>(q.items||[]).filter(i=>i.movId===p.movId && !i.adelanto).map(i=>q.status==="pagado")); p = {...p, total: its.length, pagados: its.filter(Boolean).length}; }
     const c = card(p.card), aport = p.kind==="aportacion";
-    const resta = aport ? 0 : p.saldo!=null ? p.saldo : Math.max(0,p.total-p.pagados)*p.cuota;
+    const resta = aport ? 0 : p.movId ? S.periods.filter(q=>q.status!=="pagado").reduce((a,q)=>a+(q.items||[]).filter(i=>i.movId===p.movId && !i.adelanto).reduce((s,i)=>s+(+i.monto||0),0),0) : p.saldo!=null ? p.saldo : Math.max(0,p.total-p.pagados)*p.cuota;
     rest += resta;
     const pct = p.total ? p.pagados/p.total : 0;
     const fin = p.ultimoCargo && p.total ? monthAdd(p.ultimoCargo, p.total-p.pagados) : "—";
     return `<div class="plan"><div class="plan-h"><b>${esc(p.nombre)}</b><b class="num">${aport?"Aportación":fmt(resta)}</b></div>
       ${p.total?`<div class="bar"><i style="width:${pct*100}%;background:var(--accent)"></i></div>`:""}
       <div class="plan-m"><span>${p.total?`${p.pagados} de ${p.total} · `:""}${fmt(p.cuota)}/${esc(p.periodo||"mes")}${c?` · ${esc(cname(c))}`:""}</span><span>${p.total?`Termina ${fin}`:esc(p.nota||"")}</span></div>
-      ${p.nota && p.total?`<div class="plan-m"><span>${esc(p.nota)}</span></div>`:""}</div>`;
+      ${p.nota && p.total?`<div class="plan-m"><span>${esc(p.nota)}</span></div>`:""}
+      ${p.intereses?`<div class="plan-m"><span>Precio ${fmt(p.neto)} · intereses ${fmt(p.intereses)} (${(p.intereses/p.neto*100).toFixed(1)} %)</span></div>`:""}
+      ${(p.adelantos||[]).length?`<div class="plan-m"><span>Adelantos: ${p.adelantos.map(a=>`${dShort(a.f)} ${fmt0(a.m)}`).join(" · ")}</span></div>`:""}
+      ${p.movId?`<div class="actions"><button class="btn sm" data-act="adel" data-p="${esc(p.id)}">Adelantar pagos</button></div>${S.adel===p.id?adelHTML(p):""}`:""}</div>`;
   }).join("") : `<p class="empty">Sin diferidos registrados.</p>`;
   $("plans-total").textContent = list.length ? "Resta " + fmt0(rest) : "";
 }
@@ -380,18 +391,19 @@ function renderBudget(){
   }
   $("budget").innerHTML = h;
 }
-function render(){ renderSummary(); renderNext(); renderStack(); renderDetail(); renderPlans(); renderBudget(); renderTrash(); }
+function render(){ renderSummary(); renderNext(); renderStack(); renderDetail(); renderPlans(); renderBudget(); renderTrash(); renderBalance(); renderQuincenas(); renderCal(); renderMovs(); renderCuentas(); renderGraficos(); renderCategorias(); renderDespensa(); updAb(); }
 
 /* ---------- Eventos ---------- */
 function readAp(){ if (!S.apDraft) S.apDraft=[]; document.querySelectorAll("[data-ap]").forEach(el=>{ const i=+el.dataset.ap; if(S.apDraft[i]) S.apDraft[i][el.dataset.k] = el.type==="number" ? (el.value===""?null:parseFloat(el.value)) : el.value; }); }
 function resetForms(){ S.editRow=null; S.addRow=null; S.chDate=null; S.newPer=false; S.editing=false; S.confirmDel=null; S.confirmRow=null; }
-function openCard(id){ const c=card(id); if(!c) return; S.tab=c.tipo; S.sel=id; S.sheet=true; S.yr="todo"; S.openP=null; S.scrollBottom=true; resetForms();
+function openCard(id){ const c=card(id); if(!c) return; S.backView = location.hash && location.hash!=="#wallet" ? location.hash.slice(1) : null; if (location.hash!=="#wallet"){ location.hash="wallet"; showView(); } S.tab=c.tipo; S.sel=id; S.sheet=true; S.yr="todo"; S.openP=null; S.scrollBottom=true; resetForms();
   $("tab-tdc").setAttribute("aria-selected",S.tab==="TDC"); $("tab-tdd").setAttribute("aria-selected",S.tab==="TDD"); render(); $("detail").scrollTop=0; }
 document.addEventListener("change", async e=>{
   const el = e.target.closest("select[data-period]");
   if (!el) return;
   const p = S.periods.find(x=>x.id===el.dataset.period);
   if (!p || !db) return;
+  if (el.value==="pagado" && faltante(p)>0.009){ el.value = p.status; if (S.sel!==p.card || !S.sheet) openCard(p.card); S.openP = p.id; openPay(p,"total"); renderDetail(); return; }
   el.className = el.className.replace(/st-\w+/,"st-"+el.value);
   await save(()=>db.doc("periods/"+p.id).update({status:el.value}));
 });
@@ -428,7 +440,7 @@ document.addEventListener("input", e=>{
   if (el.tagName==="SELECT") renderBudget();
 });
 document.addEventListener("keydown", e=>{
-  if (e.key==="Escape" && S.sheet){ S.sheet=false; resetForms(); renderDetail(); return; }
+  if (e.key==="Escape" && S.sheet){ S.sheet=false; resetForms(); renderDetail(); if (S.backView){ const v=S.backView; S.backView=null; location.hash=v; } return; }
   if ((e.key==="Enter"||e.key===" ") && e.target.matches("tr.r")){ e.preventDefault(); e.target.click(); }
 });
 document.addEventListener("click", async e=>{
@@ -457,7 +469,10 @@ document.addEventListener("click", async e=>{
     case "trashclose": S.trashOpen=false; S.confirmTrash=null; renderTrash(); return;
     case "restore": { const t=S.trash.find(x=>x.id===a.dataset.t); if(!t||!db) return;
       await save(async()=>{
-        if (t.tipo==="periodo") await db.doc("periods/"+t.pid).set(t.data);
+        if (t.tipo==="cta"){ const l=((S.ctas?.list)||[]).map(x=>({...x})); if (!l.some(x=>x.n===t.data.n)) l.splice(Math.min(t.i??l.length, l.length), 0, t.data); await db.doc("config/cuentas").set({...(S.ctas||{}), list:l}); }
+        else if (t.tipo==="trf") await writeTrfMonth(t.ym, [...trfMonth(t.ym).filter(y=>y.id!==t.data.id), t.data].sort((a,b)=>a.f.localeCompare(b.f)));
+        else if (t.tipo==="mov"){ const dd={...t.data}, dt=dd.distTrf||[]; delete dd.distTrf; await writeMonth(t.ym, [...monthItems(t.ym).filter(y=>y.id!==dd.id), dd].sort((a,b)=>a.f.localeCompare(b.f))); await addLinks(dd); const ids=new Set(dt.map(z=>z.id)); for (const ym of [...new Set(dt.map(z=>z.f.slice(0,7)))]) await writeTrfMonth(ym, [...trfMonth(ym).filter(z=>!ids.has(z.id)), ...dt.filter(z=>z.f.slice(0,7)===ym)].sort((a,b)=>a.f.localeCompare(b.f))); }
+        else if (t.tipo==="periodo") await db.doc("periods/"+t.pid).set(t.data);
         else { const P2=S.periods.find(x=>x.id===t.pid);
           if (P2) await db.doc("periods/"+t.pid).update({items:[...(P2.items||[]).map(i=>({...i})), t.data]});
           else await db.doc("periods/"+t.pid).set({card:t.card, due:t.due||todayISO, status:"abierto", items:[t.data]}); }
@@ -477,14 +492,29 @@ document.addEventListener("click", async e=>{
     case "newper": resetForms(); S.newPer=true; break;
     case "editcard": { const was=S.editing; resetForms(); S.editing=!was; const c0=card(S.sel); S.apDraft=(c0?.apartados||[]).map(x=>({...x})); break; }
     case "cancel": resetForms(); break;
-    case "closesheet": S.sheet=false; resetForms(); break;
-    case "delper":
+    case "closesheet": S.sheet=false; resetForms(); if (S.backView){ const v=S.backView; S.backView=null; location.hash=v; } break;
+    case "delper": {
       if (S.confirmDel!==pid){ S.confirmDel=pid; break; }
-      if (db){ const {id, ...data} = JSON.parse(JSON.stringify(P)); await save(async()=>{ await toTrash({tipo:"periodo", card:P.card, pid, data}); await db.doc("periods/"+pid).delete(); }); }
-      resetForms(); S.openP=null; break;
+      const linked = (P.items||[]).some(i=>i.movId), mode = a.dataset.mode;
+      if (linked && !mode) break;
+      if (db){ const {id, ...data} = JSON.parse(JSON.stringify(P)); await save(async()=>{
+        if (mode==="mover"){
+          const next = S.periods.filter(q=>q.card===P.card && q.id!==P.id && q.due>P.due).sort((x,y)=>x.due.localeCompare(y.due))[0];
+          const moved = (P.items||[]).map(i=>({...i}));
+          if (next) await db.doc("periods/"+next.id).update({items:[...(next.items||[]).map(i=>({...i})), ...moved]});
+          else { const due = addMonthsISO(P.due, 1); await db.doc("periods/"+P.card+"-"+due).set({card:P.card, due, status:"abierto", items:moved, auto:true}); }
+          await toTrash({tipo:"periodo", card:P.card, pid, data:{...data, items:[]}});
+        } else {
+          if (mode==="ambos") for (const mid of [...new Set((P.items||[]).filter(i=>i.movId).map(i=>i.movId))]) await delMovById(mid);
+          await toTrash({tipo:"periodo", card:P.card, pid, data});
+        }
+        await db.doc("periods/"+pid).delete(); }); }
+      resetForms(); S.openP=null; break; }
     case "delrow": {
       const key = pid+":"+idx;
       if (S.confirmRow!==key){ S.confirmRow=key; break; }
+      if (P.items[idx]?.movId){ if (!a.dataset.mode) break;
+        if (a.dataset.mode==="ambos"){ if (db) await save(()=>delMovById(P.items[idx].movId)); resetForms(); break; } }
       const items = (P.items||[]).filter((_,j)=>j!==idx).map(i=>({...i}));
       if (db) await save(async()=>{ await toTrash({tipo:"gasto", card:P.card, pid, due:P.due, data:{...P.items[idx]}}); await db.doc("periods/"+pid).update({items}); });
       resetForms(); break;
@@ -520,12 +550,12 @@ document.addEventListener("submit", async e=>{
     const item = {fecha:$("rf-fecha").value||null, concepto:$("rf-concepto").value.trim(), monto:Math.round(parseFloat($("rf-monto").value)*100)/100};
     if (!item.concepto || !(item.monto>=0)) return;
     const items = (P.items||[]).map(i=>({...i}));
-    if (form.dataset.i==="") items.push(item); else items[+form.dataset.i] = item;
+    if (form.dataset.i==="") items.push(item); else items[+form.dataset.i] = {...items[+form.dataset.i], ...item};
     await save(()=>db.doc("periods/"+pid).update({items}));
   }
   if (kind==="chdate"){
     const due = $("cd-date").value; if (!due) return;
-    await save(()=>db.doc("periods/"+form.dataset.p).update({due, fechaRevisar:false}));
+    await save(()=>db.doc("periods/"+form.dataset.p).update({due, fechaRevisar:false, fechaEstimada:false}));
   }
   if (kind==="newper"){
     const due = $("np-date").value; if (!due) return;
@@ -542,7 +572,7 @@ document.addEventListener("submit", async e=>{
       upd.fechaCorte=$("e-corte").value||null; upd.fechaLimite=$("e-flim").value||null;
       if (upd.limite!=null && c.limite!=null && upd.limite!==c.limite)
         upd.historialLimite = [...(c.historialLimite||[]).map(x=>({...x})), {fecha:todayISO, de:c.limite, a:upd.limite}];
-    } else { upd.saldo = num("e-saldo"); readAp(); upd.apartados = (S.apDraft||[]).filter(x=>String(x.nombre||"").trim()).map(x=>({nombre:String(x.nombre).trim(), saldo:+x.saldo||0})); }
+    } else { upd.saldo = num("e-saldo"); if (document.querySelector("[data-tddcta]")) upd.ctas = [...document.querySelectorAll("[data-tddcta]:checked")].map(x=>x.dataset.tddcta); readAp(); upd.apartados = (S.apDraft||[]).filter(x=>String(x.nombre||"").trim()).map(x=>({nombre:String(x.nombre).trim(), saldo:+x.saldo||0})); }
     await save(()=>db.doc("cards/"+c.id).update(upd));
   }
   const keepOpen = S.openP; resetForms(); S.openP = keepOpen; renderDetail();
@@ -569,6 +599,15 @@ render();
   db.collection("periods").onSnapshot(s=>{ S.periods = s.docs.map(d=>({id:d.id,...d.data()})); done("p",s); }, fail);
   db.collection("plans").onSnapshot(s=>{ S.plans = s.docs.map(d=>({id:d.id,...d.data()})); done("l",s); }, fail);
   db.doc("config/budget").onSnapshot(s=>{ S.budget = s.exists ? s.data() : null; done("b",s); }, fail);
+  db.collection("mov").onSnapshot(s=>{ const o={}; s.docs.forEach(d=>o[d.id]=d.data()); S.movDb=o; renderMovs(); }, ()=>{});
+  db.doc("config/efectivo").onSnapshot(s=>{ S.cash = s.exists ? s.data() : {items:[]}; renderBalance(); }, ()=>{});
+  db.doc("config/pagos").onSnapshot(s=>{ S.pagosCfg = s.exists ? s.data() : {star:{}}; renderQuincenas(); }, ()=>{});
+  db.doc("config/ajustes").onSnapshot(s=>{ S.ajustes = s.exists ? s.data() : {items:[]}; renderCuentas(); updAb(); }, ()=>{});
+  db.doc("config/cuentas").onSnapshot(s=>{ S.ctas = s.exists ? s.data() : {list:[]}; ctaEnsureIds(); renderCuentas(); updAb(); }, ()=>{});
+  db.collection("trf").onSnapshot(s=>{ const o={}; s.docs.forEach(d=>o[d.id]=d.data()); S.trfDb=o; renderCuentas(); updAb(); }, ()=>{});
+  db.doc("config/cats").onSnapshot(s=>{ S.catCfg = s.exists ? s.data() : null; renderCategorias(); renderMovs(); }, ()=>{});
+  db.doc("config/distrib").onSnapshot(s=>{ S.distTpl = s.exists ? s.data() : null; }, ()=>{});
+  db.doc("config/super").onSnapshot(s=>{ S.superCfg = s.exists ? s.data() : {tipos:[], prod:{}}; renderDespensa(); if (S.tx) renderTx(); }, ()=>{});
   db.collection("trash").onSnapshot(s=>{ S.trash = s.docs.map(d=>({id:d.id,...d.data()})); renderTrash(); }, ()=>{});
   db.doc("config/wallet").onSnapshot(s=>{ S.wallet = s.exists ? s.data() : {visibles:[]}; done("w",s); }, fail);
 })();

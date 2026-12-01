@@ -1,0 +1,20 @@
+# Repo público: nunca subir datos personales
+# Respaldos y exportaciones de la app
+mis-finanzas-respaldo-*.json
+*respaldo*.json
+*backup*.json
+*.xlsx
+*.xls
+*.csv
+# Fotos de tickets / capturas
+*.jpg
+*.jpeg
+*.heic
+# Datos locales y secretos
+.env
+.env.*
+data/
+# Sistema / editor
+.DS_Store
+Thumbs.db
+__pycache__/
