@@ -238,8 +238,8 @@ document.addEventListener("click", async e=>{
     case "drawer": openDrawer(true); return;
     case "drawerclose": openDrawer(false); return;
     case "theme": { const t = {light:"verde", verde:"dark", dark:"light"}[S.theme] || "verde"; S.theme=t; applyTheme(t); try{ localStorage.setItem("mf-theme",t); }catch(err){} return; }
-    case "trfhist": S.trfView=true; S.trfEdit=null; S.mvPicking=false; renderCuentas(); return;
-    case "trfback": S.trfView=false; S.trfEdit=null; S.mvPicking=false; renderCuentas(); return;
+    case "trfhist": S.trfView=true; S.trfEdit=null; S.mvPicking=false; trfFechaEntrar(); renderCuentas(); return;
+    case "trfback": S.trfView=false; S.trfEdit=null; S.mvPicking=false; trfFechaSalir(); renderCuentas(); renderMovs(); return;
     case "trfnew": S.trfConfirm=false; S.trfEdit={nuevo:true,f:todayISO}; renderCuentas(); $("tr-de")?.focus(); return;
     case "trfedit": { S.trfConfirm=false; const x = trfMonth(a.dataset.f.slice(0,7)).find(y=>y.id===a.dataset.id); S.trfEdit={...x}; renderCuentas(); return; }
     case "trfcancel": S.trfEdit=null; renderCuentas(); return;
@@ -494,3 +494,13 @@ function ctaEnsureIds(){
   S.ctas = {...S.ctas, list};
   if (db) db.doc("config/cuentas").set({...S.ctas, list}).catch(()=>{});
 }
+
+/* ---- Fecha propia del historial de transferencias (no mueve la de Inicio) ---- */
+const MV_KEYS = ["mvDate","mvMode","mvFrom","mvTo","mvAll"];
+const mvPick = () => Object.fromEntries(MV_KEYS.map(k=>[k, S[k]]));
+function trfFechaEntrar(){ if (S._mvIni) return; S._mvIni = mvPick(); if (S._mvTrf) Object.assign(S, S._mvTrf); }
+function trfFechaSalir(){ if (!S._mvIni) return; S._mvTrf = mvPick(); Object.assign(S, S._mvIni); S._mvIni = null; S.mvPicking = false; }
+addEventListener("hashchange", ()=>{
+  if (location.hash!=="#cuentas" && S._mvIni){ trfFechaSalir(); try{ renderMovs(); }catch(e){} }
+  else if (location.hash==="#cuentas" && S.trfView){ trfFechaEntrar(); try{ renderCuentas(); }catch(e){} }
+});
