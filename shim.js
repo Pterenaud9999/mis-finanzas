@@ -35,6 +35,9 @@
   const isObj = v => v && typeof v==="object" && !Array.isArray(v);
   function mergeArr(base, loc, srv){
     base = Array.isArray(base) ? base : [];
+    /* Si unas versiones ya traen id y otras no (migración), une por nombre para no duplicar */
+    const n2id = new Map(); [base, loc, srv].forEach(a=>a.forEach(x=>{ if (isObj(x) && x.id!=null && x.n!=null && !n2id.has(x.n)) n2id.set(x.n, x.id); }));
+    if (n2id.size){ const fix = a => a.map(x=>isObj(x) && x.id==null && x.n!=null && n2id.has(x.n) ? {id:n2id.get(x.n), ...x} : x); base = fix(base); loc = fix(loc); srv = fix(srv); }
     const hasId = a => a.length && a.every(x=>isObj(x) && x.id!=null);
     if ((hasId(loc)||!loc.length) && (hasId(srv)||!srv.length) && (hasId(base)||!base.length) && (loc.length||srv.length)){
       const B = new Map(base.map(x=>[x.id,x])), Lm = new Map(loc.map(x=>[x.id,x])), Sm = new Map(srv.map(x=>[x.id,x])), out = [];

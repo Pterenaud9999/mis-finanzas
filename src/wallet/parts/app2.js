@@ -72,6 +72,7 @@ function renderCuentas(){
     return `<button class="ct-row" data-act="ctaedit" data-i="${i}"><span class="ct-ic" style="background:${ctaColor(c.n)}">${ctaIcon(c.n)}</span><span class="ct-n">${esc(c.n)}</span>${c.t?"":'<span class="ct-hid" title="No suma al total" aria-label="No suma al total">⊘</span>'}<span class="num ct-v${v<0?" neg":""}">${mny(v)}</span></button>`; };
   const rowW = (c,i)=>`<div class="ct-rw${S.ctaSel===i?" sel":""}">${row(c,i)}${S.ctaSel===i?`<button type="button" class="ct-ed" data-act="ctaedit" data-i="${i}" data-go="1" aria-label="Editar ${esc(c.n)}">✏️</button><button type="button" class="ct-x" data-act="ctax" data-i="${i}" aria-label="Eliminar ${esc(c.n)}">×</button>`:""}</div>${S.ctaEdit && !S.ctaEdit.nuevo && S.ctaEdit.i===i ? `<div class="ct-delin" id="ct-inl">${S.ctaDelIn ? ctaDelHTML(S.ctaEdit) : ctaForm(S.ctaEdit) + (S.ctaLed ? ctaLedgerHTML(S.ctaEdit) : "")}</div>` : ""}`;
   if (S.ctaMove) h += ctaMoveHTML();
+  h += ctaDupHTML();
   h += `<div class="ct-tipw"><p class="sub ct-tip">Mantén presionada una cuenta y arrástrala para cambiarla de lugar.</p><button type="button" class="ct-eye" data-act="ctaeye" aria-pressed="${!!ctaPref().hide}" aria-label="${ctaPref().hide?"Mostrar montos":"Ocultar montos"}"><i class="ti ti-${ctaPref().hide?"eye-off":"eye"}"></i></button></div>`;
   h += [...tddCards().map(c=>c.id), "efectivo", ""].map(g=>{
     const its = list.map((c,i)=>({c,i})).filter(o=>ctaEn(o.c)===g); if (!its.length && g==="") return "";
@@ -539,4 +540,31 @@ document.addEventListener("click", async e=>{
     if (S.ajDel!==id){ S.ajDel=id; a.textContent="¿Quitar?"; return; }
     const items = ((S.ajustes?.items)||[]).filter(x=>x.id!==id); S.ajustes = {...(S.ajustes||{}), items}; S.ajDel=null;
     if (db) await save(()=>db.doc("config/ajustes").set({items})); renderCuentas(); updAb(); return; }
+}, true);
+
+/* ---- Cuentas repetidas (reparación) ---- */
+function ctaDups(){ const l = (S.ctas?.list)||[], g = new Map(); l.forEach((c,i)=>{ const k = String(c.n||"").trim(); if (!g.has(k)) g.set(k, []); g.get(k).push(i); }); return [...g.entries()].filter(([,ix])=>ix.length>1); }
+function ctaDupHTML(){
+  const d = ctaDups(); if (!d.length) return "";
+  const l = S.ctas.list, extra = d.reduce((a,[,ix])=>a+ix.length-1,0);
+  let h = `<div class="tx-warn dup-box" role="alert"><b>⚠️ Hay ${extra} cuenta${extra>1?"s":""} repetida${extra>1?"s":""}</b> (${d.length} nombre${d.length>1?"s":""}). Se duplicaron al sincronizar. Elige qué copia conservar de cada una; las demás se quitan y tus movimientos no se tocan.`;
+  if (!S.dupOpen) return h + `<div class="actions"><button type="button" class="btn sm primary" data-act="dupopen">Revisar y unir</button></div></div>`;
+  S.dupSel = S.dupSel || {};
+  h += d.map(([n,ix])=>{ const sel = S.dupSel[n] ?? ix[ix.length-1];
+    return `<fieldset class="dup-g"><legend>${esc(n)}</legend>${ix.map(i=>{ const c = l[i]; return `<label class="chk" for="dup-${i}"><input type="radio" id="dup-${i}" name="dup-${esc(n)}" data-dupn="${esc(n)}" value="${i}" ${i===sel?"checked":""}> <span class="num">Saldo ${fmt(ctaSaldoBase(c))}</span> · ${esc(ctaEnName(ctaEn(c)))} · ${c.t?"suma al total":"⊘"}</label>`; }).join("")}</fieldset>`; }).join("");
+  return h + `<div class="actions"><button type="button" class="btn sm primary" data-act="dupok">Unir y conservar las elegidas</button><button type="button" class="btn sm" data-act="dupcancel">Después</button></div></div>`;
+}
+function ctaSaldoBase(c){ return ctaSaldo(c); }
+document.addEventListener("change", e=>{ const n = e.target.dataset?.dupn; if (n==null) return; S.dupSel = S.dupSel||{}; S.dupSel[n] = +e.target.value; });
+document.addEventListener("click", async e=>{
+  const a = e.target.closest("[data-act]"); if (!a) return; const act = a.dataset.act;
+  if (act==="dupopen"){ e.stopImmediatePropagation(); S.dupOpen = true; S.dupSel = {}; renderCuentas(); return; }
+  if (act==="dupcancel"){ e.stopImmediatePropagation(); S.dupOpen = false; renderCuentas(); return; }
+  if (act==="dupok"){ e.stopImmediatePropagation();
+    const l = S.ctas.list, quitar = new Set();
+    ctaDups().forEach(([n,ix])=>{ const keep = S.dupSel?.[n] ?? ix[ix.length-1]; ix.forEach(i=>{ if (i!==keep) quitar.add(i); }); });
+    const list = l.filter((_,i)=>!quitar.has(i)).map(c=>({...c}));
+    const usados = new Set(); list.forEach(c=>{ if (!c.id || usados.has(c.id)) c.id = ctaNewId(); usados.add(c.id); });
+    S.ctas = {...S.ctas, list}; S.dupOpen = false; S.dupSel = {};
+    if (db) await save(()=>db.doc("config/cuentas").set({...S.ctas, list})); renderCuentas(); updAb(); return; }
 }, true);
