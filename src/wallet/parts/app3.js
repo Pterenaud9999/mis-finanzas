@@ -426,7 +426,7 @@ async function addLinks(it, keep){
   }
 }
 function txItem(){
-  const x = S.tx, it = {id: x.nuevo ? "m"+Date.now().toString(36)+Math.random().toString(36).slice(2,5) : x.id, t:x.t, f:x.f, cat:x.cat, m:txMXN(x), n:(x.n||"").trim()};
+  const x = S.tx, it = {id: x.nuevo ? "m"+Date.now().toString(36)+Math.random().toString(36).slice(2,5) : x.id, t:x.t, f:x.f, cat:x.cat, m:Math.round(txMXN(x)*100)/100, n:(x.n||"").trim()};
   const tdc = x.t==="g" && x.tdc ? card(x.tdc) : null;
   it.cta = tdc ? "TDC "+cname(tdc) : x.cta;
   if ((x.tags||[]).length) it.tags = x.tags.slice();

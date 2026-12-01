@@ -39,11 +39,11 @@ function ctaIcon(n){ const own = ((S.ctas?.list)||[]).find(x=>x.n===n); if (own?
 function trfItems(){ const out=[]; Object.values(S.trfDb||{}).forEach(d=>(d.items||[]).forEach(x=>out.push(x))); return out; }
 function ctaIs(c){ const al = c.alias||[]; return v => v===c.n || (al.length>0 && al.includes(v)); }
 function ctaSaldo(c){
-  let s = +c.s||0; const es = ctaIs(c);
-  allMonths().forEach(ym=>{ if (ym < BASE_CTAS.slice(0,7)) return; monthItems(ym).forEach(x=>{ if (x.f>BASE_CTAS && es(x.cta) && !x.tdc) s += x.t==="i" ? x.m : -x.m; }); });
-  S.periods.forEach(p=>(p.pagos||[]).forEach(g=>{ if (g.f>BASE_CTAS && es(g.cta)) s -= +g.m||0; }));
-  trfItems().forEach(x=>{ if (x.f>BASE_CTAS){ if (es(x.de)) s -= x.m; if (es(x.a)) s += x.m; } });
-  return Math.round(s*100)/100;
+  const C = v => Math.round((+v||0)*100); const es = ctaIs(c); let s = C(c.s);
+  allMonths().forEach(ym=>{ if (ym < BASE_CTAS.slice(0,7)) return; monthItems(ym).forEach(x=>{ if (x.f>BASE_CTAS && es(x.cta) && !x.tdc) s += x.t==="i" ? C(x.m) : -C(x.m); }); });
+  S.periods.forEach(p=>(p.pagos||[]).forEach(g=>{ if (g.f>BASE_CTAS && es(g.cta)) s -= C(g.m); }));
+  trfItems().forEach(x=>{ if (x.f>BASE_CTAS){ if (es(x.de)) s -= C(x.m); if (es(x.a)) s += C(x.m); } });
+  return s/100;
 }
 function cuentasTotals(){
   const list = (S.ctas?.list)||[]; let total=0, todas=0;
@@ -353,7 +353,7 @@ function ctaLedger(c){
   allMonths().forEach(ym=>{ if (ym < BASE_CTAS.slice(0,7)) return; monthItems(ym).forEach(x=>{ if (x.f>BASE_CTAS && es(x.cta) && !x.tdc) rows.push({f:x.f, d:(x.n||x.cat)+(x.n?` · ${x.cat}`:""), m: x.t==="i" ? +x.m : -x.m, k:x.t==="i"?"Ingreso":"Gasto"}); }); });
   S.periods.forEach(p=>(p.pagos||[]).forEach(g=>{ if (g.f>BASE_CTAS && es(g.cta)) rows.push({f:g.f, d:"Pago "+cname(card(p.card)||{nombre:p.card})+` (vence ${dShort(p.due)})`, m:-(+g.m||0), k:"Pago TDC"}); }));
   trfItems().forEach(x=>{ if (x.f>BASE_CTAS){ if (es(x.de)) rows.push({f:x.f, d:"Transferencia a "+x.a, m:-x.m, k:"Transferencia"}); if (es(x.a)) rows.push({f:x.f, d:"Transferencia de "+x.de, m:+x.m, k:"Transferencia"}); } });
-  rows.sort((a,b)=>a.f.localeCompare(b.f)); let s = +c.s||0; rows.forEach(r=>{ s = Math.round((s+r.m)*100)/100; r.s = s; });
+  rows.sort((a,b)=>a.f.localeCompare(b.f)); let s = Math.round((+c.s||0)*100); rows.forEach(r=>{ r.m = Math.round(r.m*100)/100; s += Math.round(r.m*100); r.s = s/100; });
   return rows;
 }
 function ctaLedgerHTML(c){
