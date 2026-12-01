@@ -198,7 +198,10 @@ function renderTx(){
       <label for="tx-real"><span class="sub">Cobrado por el banco (MXN, opcional)</span><input id="tx-real" data-tx="real" type="number" step="0.01" inputmode="decimal" class="tx-in" value="${esc(x.real??"")}"></label></div>
       ${Number.isFinite(val)&&+x.tc>0?`<p class="sub" style="margin:0">${fmt(val).replace("$","")} ${esc(code)} × ${x.tc} = <b class="num">${fmt(r2(val*x.tc))}</b>${+x.real>0?` · cobrado <b class="num">${fmt(+x.real)}</b> · diferencia <b class="num">${fmt(r2(x.real-val*x.tc))}</b> (comisión / tipo de cambio)`:""}</p>`:""}</div>`;
   }
-  h += `<div class="tx-sec"><span class="sub">Cuenta</span><button type="button" class="linkbtn tx-pick" data-act="txcta">${tdc?`💳 ${esc(cname(tdc))} <span class="sub">(crédito)</span>`:x.cta?esc(x.cta):'<span style="color:var(--accent)">No se ha seleccionado</span>'}</button></div>`;
+  if (!x.partes && Array.isArray(x.ctas) && x.ctas.length>1) x.partes = x.ctas.map(p=>({...p}));
+  if (x.partes?.length && !tdc) h += `<div class="tx-sec sp-tx"><span class="sub">Pagado con varias cuentas</span>${spHTML("tx", x.partes, txMXN(x))}${x.spErr?`<p class="tx-warn" role="alert" style="margin:4px 0 0">${esc(x.spErr)}</p>`:""}</div>`;
+  else { h += `<div class="tx-sec"><span class="sub">Cuenta</span><button type="button" class="linkbtn tx-pick" data-act="txcta">${tdc?`💳 ${esc(cname(tdc))} <span class="sub">(crédito)</span>`:x.cta?esc(x.cta):'<span style="color:var(--accent)">No se ha seleccionado</span>'}</button></div>`;
+    if (!tdc && x.t==="g") h += `<button type="button" class="linkbtn sp-on" data-act="spon" data-sp="tx">➕ Pagar con más de una cuenta</button>`; }
   if (S.txCta){
     h += `<div class="panel" style="background:var(--bg)"><b>Seleccione una cuenta</b><div class="ct-list">${((S.ctas?.list)||[]).map(c=>`<button type="button" class="ct-row" data-act="txctasel" data-n="${esc(c.n)}"><span class="ct-ic" style="background:${ctaColor(c.n)}">${ctaIcon(c.n)}</span><span class="ct-n">${esc(c.n)}</span><span></span><span class="num ct-v">${fmt(ctaSaldo(c))}</span></button>`).join("")}</div>`;
     if (x.t==="g") h += `<b>Tarjetas de crédito</b><div class="ct-list">${tdcs.map(c=>`<button type="button" class="ct-row" data-act="txtdcsel" data-id="${esc(c.id)}"><span class="ct-ic" style="background:${esc(c.color||"#888")}">💳</span><span class="ct-n">${esc(cname(c))}${isUso(c)?"":' <span class="sub">(sin uso)</span>'}</span><span></span><span class="num ct-v">${fmt(cardUsage(c).disp)}</span></button>`).join("")}</div>`;
@@ -430,6 +433,7 @@ function txItem(){
   const x = S.tx, it = {id: x.nuevo ? "m"+Date.now().toString(36)+Math.random().toString(36).slice(2,5) : x.id, t:x.t, f:x.f, cat:x.cat, m:Math.round(txMXN(x)*100)/100, n:(x.n||"").trim()};
   const tdc = x.t==="g" && x.tdc ? card(x.tdc) : null;
   it.cta = tdc ? "TDC "+cname(tdc) : x.cta;
+  if (!tdc && x.t==="g" && x.partes?.length){ const v = spCheck(x.partes, it.m); if (!v.err && v.partes.length>1){ it.ctas = v.partes; it.cta = v.partes[0].cta; } else if (!v.err && v.partes.length===1) it.cta = v.partes[0].cta; }
   if ((x.tags||[]).length) it.tags = x.tags.slice();
   if (tdc) it.tdc = x.tdc;
   if (x.t==="g" && x.pago!=="contado"){ it.pago = x.pago; it.meses = +x.meses||3; if (Array.isArray(x.cuotas)) it.cuotas = x.cuotas.map(v=>+v||0); if (x.pago==="mci") it.mci = {conInt:r2(+x.conInt)}; }
@@ -501,7 +505,7 @@ function pagosHTML(p){
   const pg = (p.pagos||[]).slice().sort((a,b)=>a.f.localeCompare(b.f)), id = esc(p.id);
   let h = "";
   if (pg.length){
-    h += `<div class="pg"><div class="sub">Pagos registrados</div><table class="xt">${pg.map(g=>`<tr><td class="d">${dShort(g.f)}</td><td>${esc(g.cta)} <span class="sub">${g.tipo==="minimo"?"· mínimo":g.tipo==="otro"?"· parcial":g.tipo==="concepto"?"· "+esc((g.conceptos||[]).join(", ")):""}</span></td><td class="n num">${fmt(+g.m)}</td><td class="x"><button type="button" class="iconbtn" data-act="paydel" data-p="${id}" data-g="${esc(g.id)}" aria-label="Quitar pago">${S.payDel===g.id?"¿?":"×"}</button></td></tr>`).join("")}
+    h += `<div class="pg"><div class="sub">Pagos registrados</div><table class="xt">${pg.map(g=>`<tr><td class="d">${dShort(g.f)}</td><td>${(g.partes||[]).length ? g.partes.map(q=>`${esc(q.cta)} <span class="num">${fmt(q.m)}</span>`).join(" + ") : esc(g.cta)} <span class="sub">${g.tipo==="minimo"?"· mínimo":g.tipo==="otro"?"· parcial":g.tipo==="concepto"?"· "+esc((g.conceptos||[]).join(", ")):""}</span></td><td class="n num">${fmt(+g.m)}</td><td class="x"><button type="button" class="iconbtn" data-act="paydel" data-p="${id}" data-g="${esc(g.id)}" aria-label="Quitar pago">${S.payDel===g.id?"¿?":"×"}</button></td></tr>`).join("")}
       <tr><td></td><td><b>Pagado</b></td><td class="n num"><b>${fmt(pagado(p))}</b></td><td></td></tr></table>
       ${p.status!=="pagado" && faltante(p)>0 ? `<div class="sub">Faltan <b class="num">${fmt(faltante(p))}</b></div>`:""}</div>`;
   }
@@ -521,16 +525,17 @@ function pagosHTML(p){
     ${f.tipo==="minimo"?`<label for="pay-min">Pago mínimo del estado de cuenta<input id="pay-min" type="number" step="0.01" value="${esc(p.minimo??"")}"></label>`:""}
     <label for="pay-m">Monto<input id="pay-m" type="number" step="0.01" inputmode="decimal" required value="${esc(f.m??"")}"></label>
     <label for="pay-f">Fecha<input id="pay-f" type="date" required value="${esc(f.f||todayISO)}"></label>
-    <label class="full" for="pay-cta">Desde la cuenta<select id="pay-cta" required><option value="">Selecciona…</option>${ctas.map(c=>{ const s=ctaSaldo(c); return `<option value="${esc(c.n)}"${f.cta===c.n?" selected":""}>${esc(c.n)} · ${fmt(s)}</option>`; }).join("")}</select></label>`;
+    ${f.partes?.length ? `<div class="full">${spHTML("pay", f.partes, parseFloat(f.m))}</div>` : `<label class="full" for="pay-cta">Desde la cuenta<select id="pay-cta" required><option value="">Selecciona…</option>${ctas.map(c=>{ const s=ctaSaldo(c); return `<option value="${esc(c.n)}"${f.cta===c.n?" selected":""}>${esc(c.n)} · ${fmt(s)}</option>`; }).join("")}</select></label><button type="button" class="linkbtn full sp-on" data-act="spon" data-sp="pay">➕ Pagar con más de una cuenta</button>`}`;
   { const ix = iniIdxPay(p, f); h += iniHTML(p, ix, f.tipo==="minimo"||f.tipo==="otro" ? "Se agregan solo si con este pago el periodo queda cubierto." : ""); }
-  if (f.warn) h += `<div class="full tx-warn" role="alert">⚠️ Si haces este pago, <b>${esc(f.cta)}</b> quedaría en <b class="num">${fmt(f.warn)}</b>. Revisa la cuenta o continúa si así lo planeaste.
+  if (f.spErr) h += `<p class="full tx-warn" role="alert" style="margin:0">${esc(f.spErr)}</p>`;
+  if (f.warn) h += `<div class="full tx-warn" role="alert">⚠️ Si haces este pago, ${f.warnTxt || `<b>${esc(f.cta)}</b> quedaría en <b class="num">${fmt(f.warn)}</b>`}. Revisa la cuenta o continúa si así lo planeaste.
       <div class="actions"><button type="button" class="btn sm" data-act="payrevisar">Revisar</button><button type="button" class="btn sm danger" data-act="paycontinuar">Continuar de todos modos</button></div></div>`;
   else h += `<div class="actions full"><button class="btn primary" type="submit">Registrar pago</button><button class="btn" type="button" data-act="paycancel">Cancelar</button>
       ${p.status!=="pagado"?`<button class="btn sm" type="button" data-act="paysin" data-p="${id}" title="Para pagos que ya descontaste en tus registros">Marcar pagado sin descontar</button>`:""}</div>`;
   return h + `</form>`;
 }
 function readPay(){ const f = S.payForm = S.payForm||{}; const g = id=>document.getElementById(id);
-  if (g("pay-m")) f.m = g("pay-m").value; if (g("pay-f")) f.f = g("pay-f").value; if (g("pay-cta")) f.cta = g("pay-cta").value; if (g("pay-min")) f.min = g("pay-min").value; }
+  if (g("pay-m")) f.m = g("pay-m").value; if (g("pay-f")) f.f = g("pay-f").value; if (g("pay-cta")) f.cta = g("pay-cta").value; if (g("pay-min")) f.min = g("pay-min").value; if (f.partes) spRead("pay", f.partes); }
 function openPay(p, tipo){
   S.payFor = p.id; S.payDel = null;
   const last = S.periods.filter(q=>q.card===p.card).flatMap(q=>q.pagos||[]).sort((a,b)=>b.f.localeCompare(a.f))[0];
@@ -538,11 +543,13 @@ function openPay(p, tipo){
   if (tipo==="minimo") S.payForm.m = p.minimo||"";
 }
 async function doPay(p, force){
-  readPay(); const f = S.payForm, m = r2(parseFloat(f.m));
+  readPay(); const f = S.payForm, m = r2(parseFloat(f.m)); f.spErr = null;
+  let partes = null;
+  if (f.partes?.length){ const v = spCheck(f.partes, m); if (v.err){ f.spErr = v.err; renderDetail(); return; } partes = v.partes; if (partes.length===1){ f.cta = partes[0].cta; partes = null; } else f.cta = partes[0].cta; }
   if (!(m>0) || !f.cta || !f.f) { renderDetail(); return; }
-  const c = ((S.ctas?.list)||[]).find(c=>c.n===f.cta), after = c ? r2(ctaSaldo(c) - m) : 0;
-  if (!force && after < 0){ f.warn = after; renderDetail(); return; }
-  const gid = "g"+Date.now().toString(36), pago = {id:gid, f:f.f, cta:f.cta, m, tipo:f.tipo};
+  const L = (S.ctas?.list)||[], neg = (partes || [{cta:f.cta, m}]).map(p=>{ const c = L.find(c=>c.n===p.cta); return {cta:p.cta, after: c ? r2(ctaSaldo(c) - p.m) : 0}; }).filter(x=>x.after < 0);
+  if (!force && neg.length){ f.warn = neg[0].after; f.warnTxt = neg.map(x=>`<b>${esc(x.cta)}</b> quedaría en <b class="num">${fmt(x.after)}</b>`).join(" y "); renderDetail(); return; }
+  const gid = "g"+Date.now().toString(36), pago = {id:gid, f:f.f, cta:f.cta, m, tipo:f.tipo, ...(partes?{partes}:{})};
   const pagos = [...(p.pagos||[]).map(g=>({...g})), pago];
   const sum = r2(pagos.reduce((a,g)=>a+g.m,0)), upd = {pagos};
   if (f.tipo==="concepto" && (f.sel||[]).length){
@@ -712,6 +719,7 @@ document.addEventListener("click", async e=>{
       closeTx(); return;
     }
     case "txsave": {
+      if (x.partes?.length){ spRead("tx", x.partes); if (x.partes[0]?.cta) x.cta = x.partes[0].cta; const v = spCheck(x.partes, txMXN(x)); x.spErr = v.err || null; if (v.err){ renderTx(); return; } }
       if (!txValid(x) || !db) return;
       if (!distCheck(x)){ renderTx(); const w = document.querySelector(".ds .tx-warn"); if (w) w.scrollIntoView({block:"center"}); return; }
       if (x.ticket) x.ticket.items = x.ticket.items.filter(i=>i.p || +i.m);
@@ -993,3 +1001,38 @@ document.addEventListener("click", async e=>{
 document.addEventListener("keydown", e=>{ if (e.key==="Escape" && S.tplEd){ e.stopImmediatePropagation(); tplClose(); } }, true);
 (function(){ const d = $("drawer")?.querySelector(".dr-foot"); if (!d) return;
   const b = document.createElement("button"); b.dataset.act = "tplopen"; b.innerHTML = "<span>🔀</span>Plantilla de salario"; d.before(b); })();
+
+/* ---- Pagar con más de una cuenta (pagos de tarjeta y gastos) ---- */
+function spHTML(sp, partes, total){
+  const L = (S.ctas?.list)||[], asig = partes.reduce((a,p)=>a+(+p.m||0),0), t = Number.isFinite(total) ? total : 0, falta = Math.round((t-asig)*100)/100;
+  return `<div class="sp">${partes.map((p,i)=>`<div class="sp-r"><select data-sp="${sp}" data-i="${i}" data-k="cta" aria-label="Cuenta ${i+1}"${p.cta?"":' class="ds-miss"'}><option value="">Elige cuenta…</option>${L.map(c=>`<option value="${esc(c.n)}"${c.n===p.cta?" selected":""}>${esc(c.n)} · ${fmt(ctaSaldo(c))}</option>`).join("")}</select>
+    <input data-sp="${sp}" data-i="${i}" data-k="m" type="number" step="0.01" inputmode="decimal" class="num" value="${p.m??""}" aria-label="Monto ${i+1}" placeholder="0.00"><button type="button" class="ds-x" data-act="spdel" data-sp="${sp}" data-i="${i}" aria-label="Quitar cuenta">×</button></div>`).join("")}
+    <div class="sp-foot"><button type="button" class="linkbtn" data-act="spadd" data-sp="${sp}">＋ Otra cuenta</button><span class="sub num" data-sptot="${sp}">${spMsg(falta)}</span></div></div>`;
+}
+function spMsg(falta){ return Math.abs(falta)<0.005 ? "✅ Cuadra con el monto" : falta>0 ? `Falta asignar ${fmt(falta)}` : `Sobran ${fmt(-falta)}`; }
+function spRead(sp, partes){ document.querySelectorAll(`[data-sp="${sp}"][data-i][data-k]`).forEach(el=>{ const p = partes[+el.dataset.i]; if (!p) return; p[el.dataset.k] = el.dataset.k==="m" ? (el.value===""?"":Math.round((parseFloat(el.value)||0)*100)/100) : el.value; }); }
+function spCheck(partes, total){
+  const ps = partes.filter(p=>p.cta || +p.m).map(p=>({cta:p.cta, m:Math.round((+p.m||0)*100)/100}));
+  if (ps.some(p=>!p.cta)) return {err:"Elige la cuenta de cada monto."};
+  if (ps.some(p=>!(p.m>0))) return {err:"Cada cuenta debe tener un monto mayor a cero."};
+  if (new Set(ps.map(p=>p.cta)).size !== ps.length) return {err:"Repetiste una cuenta; junta sus montos en una sola fila."};
+  const sum = Math.round(ps.reduce((a,p)=>a+p.m,0)*100)/100;
+  if (Math.abs(sum - total) >= 0.005) return {err:`Las cuentas suman ${fmt(sum)} y el monto es ${fmt(total)}.`};
+  return {partes:ps};
+}
+function spState(sp){ return sp==="pay" ? S.payForm : S.tx; }
+document.addEventListener("click", e=>{
+  const a = e.target.closest("[data-act]"); if (!a || !/^sp(on|add|del)$/.test(a.dataset.act)) return; e.preventDefault(); e.stopImmediatePropagation();
+  const sp = a.dataset.sp, st = spState(sp); if (!st) return;
+  if (sp==="pay") readPay(); else { readTx(); }
+  const tot = sp==="pay" ? parseFloat(st.m) : txMXN(st);
+  if (a.dataset.act==="spon"){ st.partes = [{cta: st.cta||"", m: Number.isFinite(tot)&&tot>0 ? tot : ""}, {cta:"", m:""}]; }
+  if (a.dataset.act==="spadd"){ const asig = st.partes.reduce((s,p)=>s+(+p.m||0),0), f = Math.round(((Number.isFinite(tot)?tot:0)-asig)*100)/100; st.partes.push({cta:"", m: f>0 ? f : ""}); }
+  if (a.dataset.act==="spdel"){ st.partes.splice(+a.dataset.i, 1); if (st.partes.length<=1){ if (st.partes[0]?.cta) st.cta = st.partes[0].cta; st.partes = null; } }
+  if (sp==="pay"){ st.spErr = null; st.warn = null; renderDetail(); } else renderTx();
+}, true);
+document.addEventListener("change", e=>{ const sp = e.target.dataset?.sp; if (!sp || e.target.dataset.i==null) return; const st = spState(sp); if (!st?.partes) return;
+  spRead(sp, st.partes); const tot = sp==="pay" ? parseFloat(document.getElementById("pay-m")?.value ?? st.m) : txMXN(st);
+  const el = document.querySelector(`[data-sptot="${sp}"]`); if (el) el.textContent = spMsg(Math.round(((Number.isFinite(tot)?tot:0) - st.partes.reduce((a,p)=>a+(+p.m||0),0))*100)/100);
+  if (e.target.dataset.k==="cta") e.target.classList.toggle("ds-miss", !e.target.value);
+  if (sp==="tx"){ st.cta = st.partes.find(p=>p.cta)?.cta || ""; const b = document.querySelector(".tx-save"); if (b) b.disabled = !txValid(st); } });

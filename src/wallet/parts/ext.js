@@ -286,7 +286,7 @@ function movForm(x){
     <label class="full" for="mv-n">Comentario<input id="mv-n" maxlength="120" value="${esc(x.n||"")}"></label>
     <div class="actions full"><button class="btn primary" type="submit">Guardar</button><button class="btn" type="button" data-act="mcancel">Cancelar</button>${x.nuevo?"":`<button class="btn danger" type="button" data-act="mdel">${S.mConfirm?"Confirmar eliminar":"Eliminar"}</button>`}</div></form>`;
 }
-async function writeMonth(ym, items){ await db.doc("mov/"+ym).set({items: items.map(x=>{ const o={id:x.id,t:x.t,f:x.f,cat:x.cat,cta:x.cta,m:x.m,n:x.n||""}; ["tags","pago","meses","tdc","fotos","ticket","det","mci","cuotas","orig"].forEach(k=>{ if (x[k]!=null) o[k]=JSON.parse(JSON.stringify(x[k])); }); return o; })}); }
+async function writeMonth(ym, items){ await db.doc("mov/"+ym).set({items: items.map(x=>{ const o={id:x.id,t:x.t,f:x.f,cat:x.cat,cta:x.cta,m:x.m,n:x.n||""}; ["tags","pago","meses","tdc","fotos","ticket","det","mci","cuotas","orig","ctas"].forEach(k=>{ if (x[k]!=null) o[k]=JSON.parse(JSON.stringify(x[k])); }); return o; })}); }
 
 /* ================= Eventos de las secciones nuevas ================= */
 document.addEventListener("click", async e=>{

@@ -40,8 +40,9 @@ function trfItems(){ const out=[]; Object.values(S.trfDb||{}).forEach(d=>(d.item
 function ctaIs(c){ const al = c.alias||[]; return v => v===c.n || (al.length>0 && al.includes(v)); }
 function ctaSaldo(c){
   const C = v => Math.round((+v||0)*100); const es = ctaIs(c); let s = C(c.s);
-  allMonths().forEach(ym=>{ if (ym < BASE_CTAS.slice(0,7)) return; monthItems(ym).forEach(x=>{ if (x.f>BASE_CTAS && es(x.cta) && !x.tdc) s += x.t==="i" ? C(x.m) : -C(x.m); }); });
-  S.periods.forEach(p=>(p.pagos||[]).forEach(g=>{ if (g.f>BASE_CTAS && es(g.cta)) s -= C(g.m); }));
+  allMonths().forEach(ym=>{ if (ym < BASE_CTAS.slice(0,7)) return; monthItems(ym).forEach(x=>{ if (x.f<=BASE_CTAS || x.tdc) return; const sg = x.t==="i" ? 1 : -1;
+    if (Array.isArray(x.ctas) && x.ctas.length) x.ctas.forEach(p=>{ if (es(p.cta)) s += sg*C(p.m); }); else if (es(x.cta)) s += sg*C(x.m); }); });
+  S.periods.forEach(p=>(p.pagos||[]).forEach(g=>{ if (g.f<=BASE_CTAS) return; if (Array.isArray(g.partes) && g.partes.length) g.partes.forEach(q=>{ if (es(q.cta)) s -= C(q.m); }); else if (es(g.cta)) s -= C(g.m); }));
   trfItems().forEach(x=>{ if (x.f>BASE_CTAS){ if (es(x.de)) s -= C(x.m); if (es(x.a)) s += C(x.m); } });
   ((S.ajustes?.items)||[]).forEach(a=>{ if (es(a.cta)) s += C(a.m); });
   return s/100;
@@ -352,8 +353,10 @@ function tddCtasHTML(c){
 /* ---- Historial por cuenta ---- */
 function ctaLedger(c){
   const rows = [], es = ctaIs(c);
-  allMonths().forEach(ym=>{ if (ym < BASE_CTAS.slice(0,7)) return; monthItems(ym).forEach(x=>{ if (x.f>BASE_CTAS && es(x.cta) && !x.tdc) rows.push({f:x.f, d:(x.n||x.cat)+(x.n?` · ${x.cat}`:""), m: x.t==="i" ? +x.m : -x.m, k:x.t==="i"?"Ingreso":"Gasto"}); }); });
-  S.periods.forEach(p=>(p.pagos||[]).forEach(g=>{ if (g.f>BASE_CTAS && es(g.cta)) rows.push({f:g.f, d:"Pago "+cname(card(p.card)||{nombre:p.card})+` (vence ${dShort(p.due)})`, m:-(+g.m||0), k:"Pago TDC"}); }));
+  allMonths().forEach(ym=>{ if (ym < BASE_CTAS.slice(0,7)) return; monthItems(ym).forEach(x=>{ if (x.f<=BASE_CTAS || x.tdc) return; const d0 = (x.n||x.cat)+(x.n?` · ${x.cat}`:""), k = x.t==="i"?"Ingreso":"Gasto", sg = x.t==="i"?1:-1;
+    if (Array.isArray(x.ctas) && x.ctas.length) x.ctas.forEach(p=>{ if (es(p.cta)) rows.push({f:x.f, d:d0+` (parte de ${fmt(x.m)})`, m:sg*(+p.m||0), k}); }); else if (es(x.cta)) rows.push({f:x.f, d:d0, m:sg*(+x.m||0), k}); }); });
+  S.periods.forEach(p=>(p.pagos||[]).forEach(g=>{ if (g.f<=BASE_CTAS) return; const d0 = "Pago "+cname(card(p.card)||{nombre:p.card})+` (vence ${dShort(p.due)})`;
+    if (Array.isArray(g.partes) && g.partes.length) g.partes.forEach(q=>{ if (es(q.cta)) rows.push({f:g.f, d:d0+` (parte de ${fmt(g.m)})`, m:-(+q.m||0), k:"Pago TDC"}); }); else if (es(g.cta)) rows.push({f:g.f, d:d0, m:-(+g.m||0), k:"Pago TDC"}); }));
   trfItems().forEach(x=>{ if (x.f>BASE_CTAS){ if (es(x.de)) rows.push({f:x.f, d:"Transferencia a "+x.a, m:-x.m, k:"Transferencia"}); if (es(x.a)) rows.push({f:x.f, d:"Transferencia de "+x.de, m:+x.m, k:"Transferencia"}); } });
   ((S.ajustes?.items)||[]).forEach(a=>{ if (es(a.cta)) rows.push({f:a.f, d:a.n||"Ajuste por conciliación", m:+a.m, k:"Ajuste", aj:a.id}); });
   rows.sort((a,b)=>a.f.localeCompare(b.f)); let s = Math.round((+c.s||0)*100); rows.forEach(r=>{ r.m = Math.round(r.m*100)/100; s += Math.round(r.m*100); r.s = s/100; });
