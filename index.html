@@ -1657,6 +1657,7 @@ function renderCuentas(){
   const rowW = (c,i)=>`<div class="ct-rw${S.ctaSel===i?" sel":""}">${row(c,i)}${S.ctaSel===i?`<button type="button" class="ct-ed" data-act="ctaedit" data-i="${i}" data-go="1" aria-label="Editar ${esc(c.n)}">✏️</button><button type="button" class="ct-x" data-act="ctax" data-i="${i}" aria-label="Eliminar ${esc(c.n)}">×</button>`:""}</div>${S.ctaEdit && !S.ctaEdit.nuevo && S.ctaEdit.i===i ? `<div class="ct-delin" id="ct-inl">${S.ctaDelIn ? ctaDelHTML(S.ctaEdit) : ctaForm(S.ctaEdit) + (S.ctaLed ? ctaLedgerHTML(S.ctaEdit) : "")}</div>` : ""}`;
   if (S.ctaMove) h += ctaMoveHTML();
   h += ctaDupHTML();
+  h += ctaChoqHTML();
   h += ctaHuerHTML();
   h += `<div class="ct-tipw"><p class="sub ct-tip">Mantén presionada una cuenta y arrástrala para cambiarla de lugar.</p><button type="button" class="ct-eye" data-act="ctaeye" aria-pressed="${!!ctaPref().hide}" aria-label="${ctaPref().hide?"Mostrar montos":"Ocultar montos"}"><i class="ti ti-${ctaPref().hide?"eye-off":"eye"}"></i></button></div>`;
   h += [...tddCards().map(c=>c.id), "efectivo", ""].map(g=>{
@@ -2130,6 +2131,43 @@ document.addEventListener("click", async e=>{
 }, true);
 
 /* ---- Cuentas repetidas (reparación) ---- */
+/* ---- Cuentas que comparten nombre (copia vieja que reapareció tras renombrar) ---- */
+function ctaChoques(){
+  const l = (S.ctas?.list)||[], due = new Map();
+  l.forEach((c,i)=>[c.n, ...(c.alias||[])].forEach(n=>{ if (!due.has(n)) due.set(n, new Set()); due.get(n).add(i); }));
+  const par = l.map((_,i)=>i), raiz = i=>{ while (par[i]!==i) i = par[i] = par[par[i]]; return i; };
+  const nombres = []; due.forEach((ix,n)=>{ if (ix.size<2) return; nombres.push(n); const a = [...ix]; a.slice(1).forEach(j=>{ par[raiz(j)] = raiz(a[0]); }); });
+  const g = new Map(); nombres.forEach(n=>{ const ix = [...due.get(n)], r = raiz(ix[0]); if (!g.has(r)) g.set(r, {ix:new Set(), n:[]}); ix.forEach(i=>g.get(r).ix.add(i)); g.get(r).n.push(n); });
+  return [...g.values()].map(o=>{ const ix = [...o.ix];
+    const viejas = ix.filter(i=>ix.some(j=>j!==i && (l[j].alias||[]).includes(l[i].n)));
+    const actual = ix.find(i=>!viejas.includes(i)) ?? ix[ix.length-1];
+    return {ix, n:o.n, actual}; });
+}
+function ctaChoqHTML(){
+  const ch = ctaChoques(); if (!ch.length) return "";
+  const l = S.ctas.list;
+  let h = `<div class="tx-warn dup-box" role="alert"><b>⚠️ ${ch.length} cuenta${ch.length>1?"s":""} con una copia vieja</b> Al renombrar una cuenta, su versión anterior reapareció como otra cuenta. Los movimientos con el nombre anterior se cuentan en las dos.`;
+  if (!S.choqOpen) return h + `<div class="actions"><button type="button" class="btn sm primary" data-act="choqopen">Revisar y unir</button></div></div>`;
+  S.choqSel = S.choqSel || {};
+  h += ch.map((o,k)=>{ const sel = S.choqSel[k] ?? String(o.actual);
+    return `<fieldset class="dup-g"><legend>${o.ix.map(i=>esc(l[i].n)).join(" / ")}</legend>${o.ix.map(i=>`<label class="chk"><input type="radio" name="choq${k}" data-choq="${k}" value="${i}"${sel===String(i)?" checked":""}> Es la misma: conservar <b>${esc(l[i].n)}</b> <span class="num">${fmt(ctaSaldo(l[i]))}</span>${i===o.actual?' <span class="sub">(la renombrada)</span>':""}</label>`).join("")}
+      <label class="chk"><input type="radio" name="choq${k}" data-choq="${k}" value="dist"${sel==="dist"?" checked":""}> Son cuentas distintas (cada nombre anterior se queda solo en una)</label>
+      <label class="chk"><input type="radio" name="choq${k}" data-choq="${k}" value=""${sel===""?" checked":""}> Dejar así por ahora</label></fieldset>`; }).join("");
+  return h + `<p class="sub" style="margin:0">Al conservar una, las otras van a la Papelera y sus nombres pasan a la que conservas, así su historial no se pierde. Revisa que el saldo de la que conservas coincida con tu banco.</p><div class="actions"><button type="button" class="btn sm" data-act="choqcancel">Cancelar</button><button type="button" class="btn sm primary" data-act="choqok">Aplicar</button></div></div>`;
+}
+async function ctaChoqAplicar(){
+  const ch = ctaChoques(), l0 = S.ctas.list, list = l0.map(c=>({...c, alias:[...(c.alias||[])]})), quitar = new Set(); let n = 0;
+  ch.forEach((o,k)=>{ const sel = S.choqSel?.[k] ?? String(o.actual); if (sel==="") return; n++;
+    if (sel==="dist"){ // cada nombre compartido se queda en la cuenta que lo lleva como nombre propio, si no en la más antigua del grupo
+      o.n.forEach(nm=>{ const due = o.ix.filter(i=>list[i].n===nm || list[i].alias.includes(nm)); const dueno = due.find(i=>list[i].n===nm) ?? due.find(i=>i!==o.actual) ?? due[0];
+        due.forEach(i=>{ if (i!==dueno) list[i].alias = list[i].alias.filter(a=>a!==nm); }); });
+      return; }
+    const keep = +sel; o.ix.forEach(i=>{ if (i===keep) return; quitar.add(i); list[keep].alias = [...new Set([...list[keep].alias, list[i].n, ...list[i].alias])].filter(a=>a!==list[keep].n); }); });
+  S.choqOpen = false; S.choqSel = {}; if (!n){ renderCuentas(); return; }
+  const nueva = list.filter((_,i)=>!quitar.has(i)).map(c=>{ if (!c.alias.length) delete c.alias; return c; });
+  await save(async()=>{ for (const i of quitar) await toTrash({tipo:"cta", i, data:{...l0[i]}}); S.ctas = {...S.ctas, list:nueva}; await db.doc("config/cuentas").set({...S.ctas, list:nueva}); });
+  renderCuentas(); updAb();
+}
 function ctaHuerfanas(){
   const l = (S.ctas?.list)||[]; if (!l.length) return [];
   const known = new Set(); l.forEach(c=>{ known.add(c.n); (c.alias||[]).forEach(a=>known.add(a)); });
@@ -2165,10 +2203,14 @@ function ctaDupHTML(){
   return h + `<div class="actions"><button type="button" class="btn sm primary" data-act="dupok">Unir y conservar las elegidas</button><button type="button" class="btn sm" data-act="dupcancel">Después</button></div></div>`;
 }
 function ctaSaldoBase(c){ return ctaSaldo(c); }
+document.addEventListener("change", e=>{ const k = e.target.dataset?.choq; if (k==null) return; S.choqSel = S.choqSel||{}; S.choqSel[k] = e.target.value; });
 document.addEventListener("change", e=>{ const n = e.target.dataset?.huer; if (n==null) return; S.huerSel = S.huerSel||{}; S.huerSel[n] = e.target.value; });
 document.addEventListener("change", e=>{ const n = e.target.dataset?.dupn; if (n==null) return; S.dupSel = S.dupSel||{}; S.dupSel[n] = +e.target.value; });
 document.addEventListener("click", async e=>{
   const a = e.target.closest("[data-act]"); if (!a) return; const act = a.dataset.act;
+  if (act==="choqopen"){ e.stopImmediatePropagation(); S.choqOpen = true; S.choqSel = {}; renderCuentas(); return; }
+  if (act==="choqcancel"){ e.stopImmediatePropagation(); S.choqOpen = false; renderCuentas(); return; }
+  if (act==="choqok"){ e.stopImmediatePropagation(); if (db) await ctaChoqAplicar(); return; }
   if (act==="hueropen"){ e.stopImmediatePropagation(); S.huerOpen = true; S.huerSel = {}; renderCuentas(); return; }
   if (act==="huercancel"){ e.stopImmediatePropagation(); S.huerOpen = false; renderCuentas(); return; }
   if (act==="huerok"){ e.stopImmediatePropagation();

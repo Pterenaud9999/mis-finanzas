@@ -194,6 +194,23 @@ async def main():
         check("Ya no queda nada sin relacionar", await pg.evaluate("() => ctaHuerfanas().length === 0"))
         await pg.evaluate("() => document.getElementById('revx')?.setAttribute('hidden','')")
 
+        print("7c. Copia vieja de una cuenta renombrada")
+        tot0 = await pg.evaluate("() => cuentasTotals().total"); a0 = (await saldos(pg))["A"]
+        await pg.evaluate("""() => { const l = S.ctas.list.map(c=>({...c})); const a = l.find(c=>c.n==='A');
+          a.n = 'A nueva'; a.alias = [...(a.alias||[]), 'A'];
+          l.push({id:'aold', n:'A', s:a.s, t:true, alias:['NoExiste']}); S.ctas = {...S.ctas, list:l}; renderCuentas(); }""")
+        ch = await pg.evaluate("() => ctaChoques().map(o=>[o.ix.map(i=>S.ctas.list[i].n).sort(), S.ctas.list[o.actual].n])")
+        check("Detecta la copia vieja y cuál es la renombrada", ch == [[["A", "A nueva"], "A nueva"]], ch)
+        dob = await pg.evaluate("() => cuentasTotals().total")
+        check("…que duplicaba el saldo en el total", abs(dob - tot0 - a0) < 0.005, f"{tot0} → {dob}")
+        await pg.evaluate("() => { S.choqSel = {}; return ctaChoqAplicar(); }")
+        ok = await esperar(pg, "() => !S.ctas.list.some(c=>c.n==='A')")
+        s = await saldos(pg)
+        check("Unir: queda solo 'A nueva' con el mismo saldo", ok and abs(s.get("A nueva", -1) - a0) < 0.005, s)
+        check("El total vuelve a ser el de antes", abs((await pg.evaluate("() => cuentasTotals().total")) - tot0) < 0.005)
+        check("La copia vieja va a la Papelera", await esperar(pg, "() => (S.trash||[]).some(t=>t.tipo==='cta' && t.data?.id==='aold')"))
+        check("Revisar datos ya no reporta nombres repetidos", await pg.evaluate("() => !revisarDatos().some(x=>x.grupo==='Cuentas')"))
+
         print("8. Aviso de guardado")
         await pg.evaluate("() => save(()=>Promise.reject(new Error('falla simulada')))")
         await esperar(pg, "() => !!document.getElementById('save-err')", 4000)
