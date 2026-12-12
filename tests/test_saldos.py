@@ -182,6 +182,18 @@ async def main():
         await pg.evaluate("() => { revRender(); }")
         check("La pantalla Revisar datos se muestra", "3 detalles" in (await pg.inner_text("#revx")))
 
+        print("7b. Asignar cuenta sin relacionar")
+        h = await pg.evaluate("() => ctaHuerfanas().map(o=>o.n)")
+        check("Detecta el nombre sin relacionar (solo NoExiste)", h == ["NoExiste"], h)
+        a0 = (await saldos(pg))["A"]
+        await pg.evaluate("""() => { S.huerOpen = true; S.huerSel = {0: String(S.ctas.list.findIndex(c=>c.n==='A'))};
+          const b = document.createElement('button'); b.dataset.act = 'huerok'; document.body.appendChild(b); b.click(); b.remove(); }""")
+        ok = await esperar(pg, "() => (S.ctas.list.find(c=>c.n==='A').alias||[]).includes('NoExiste')")
+        s = await saldos(pg)
+        check("Asignarlo a A descuenta el gasto de 5 de A", ok and abs(s["A"] - (a0 - 5)) < 0.005, f"{a0} → {s['A']}")
+        check("Ya no queda nada sin relacionar", await pg.evaluate("() => ctaHuerfanas().length === 0"))
+        await pg.evaluate("() => document.getElementById('revx')?.setAttribute('hidden','')")
+
         print("8. Aviso de guardado")
         await pg.evaluate("() => save(()=>Promise.reject(new Error('falla simulada')))")
         await esperar(pg, "() => !!document.getElementById('save-err')", 4000)

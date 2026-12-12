@@ -1657,6 +1657,7 @@ function renderCuentas(){
   const rowW = (c,i)=>`<div class="ct-rw${S.ctaSel===i?" sel":""}">${row(c,i)}${S.ctaSel===i?`<button type="button" class="ct-ed" data-act="ctaedit" data-i="${i}" data-go="1" aria-label="Editar ${esc(c.n)}">✏️</button><button type="button" class="ct-x" data-act="ctax" data-i="${i}" aria-label="Eliminar ${esc(c.n)}">×</button>`:""}</div>${S.ctaEdit && !S.ctaEdit.nuevo && S.ctaEdit.i===i ? `<div class="ct-delin" id="ct-inl">${S.ctaDelIn ? ctaDelHTML(S.ctaEdit) : ctaForm(S.ctaEdit) + (S.ctaLed ? ctaLedgerHTML(S.ctaEdit) : "")}</div>` : ""}`;
   if (S.ctaMove) h += ctaMoveHTML();
   h += ctaDupHTML();
+  h += ctaHuerHTML();
   h += `<div class="ct-tipw"><p class="sub ct-tip">Mantén presionada una cuenta y arrástrala para cambiarla de lugar.</p><button type="button" class="ct-eye" data-act="ctaeye" aria-pressed="${!!ctaPref().hide}" aria-label="${ctaPref().hide?"Mostrar montos":"Ocultar montos"}"><i class="ti ti-${ctaPref().hide?"eye-off":"eye"}"></i></button></div>`;
   h += [...tddCards().map(c=>c.id), "efectivo", ""].map(g=>{
     const its = list.map((c,i)=>({c,i})).filter(o=>ctaEn(o.c)===g); if (!its.length && g==="") return "";
@@ -2129,6 +2130,29 @@ document.addEventListener("click", async e=>{
 }, true);
 
 /* ---- Cuentas repetidas (reparación) ---- */
+function ctaHuerfanas(){
+  const l = (S.ctas?.list)||[]; if (!l.length) return [];
+  const known = new Set(); l.forEach(c=>{ known.add(c.n); (c.alias||[]).forEach(a=>known.add(a)); });
+  const borradas = {}; (S.trash||[]).filter(t=>t.tipo==="cta" && t.data?.n).forEach(t=>{ const f = String(t.borrado||"").slice(0,10); [t.data.n, ...(t.data.alias||[])].forEach(n=>{ if (!known.has(n)) borradas[n] = f > (borradas[n]||"") ? f : borradas[n]; }); });
+  const m = new Map(), add = (n, v, d, f)=>{ if (!n || known.has(n) || (borradas[n]!=null && f<=borradas[n])) return; const o = m.get(n)||{n, k:0, t:0, d:[]}; o.k++; o.t = Math.round((o.t+(+v||0))*100)/100; if (o.d.length<3) o.d.push(d); m.set(n, o); };
+  allMonths().forEach(ym=>{ if (ym < BASE_CTAS.slice(0,7)) return; monthItems(ym).forEach(x=>{ if (x.f<=BASE_CTAS || x.tdc) return; const d = `${dShort(x.f)} ${x.n||x.cat||""}`.trim();
+    if (Array.isArray(x.ctas) && x.ctas.length) x.ctas.forEach(p=>add(p.cta, p.m, d, x.f)); else add(x.cta, x.m, d, x.f); }); });
+  S.periods.forEach(p=>(p.pagos||[]).forEach(g=>{ if (g.f<=BASE_CTAS) return; const d = `${dShort(g.f)} Pago ${cname(card(p.card)||{nombre:p.card})}`;
+    if (Array.isArray(g.partes) && g.partes.length) g.partes.forEach(q=>add(q.cta, q.m, d, g.f)); else add(g.cta, g.m, d, g.f); }));
+  trfItems().forEach(x=>{ if (x.f<=BASE_CTAS) return; const d = `${dShort(x.f)} Transferencia`; add(x.de, x.m, d, x.f); add(x.a, x.m, d, x.f); });
+  ((S.ajustes?.items)||[]).forEach(a=>add(a.cta, a.m, `${dShort(a.f)} Ajuste`, "9999"));
+  return [...m.values()];
+}
+function ctaHuerHTML(){
+  const h0 = ctaHuerfanas(); if (!h0.length) return "";
+  const l = S.ctas.list;
+  let h = `<div class="tx-warn dup-box" role="alert"><b>⚠️ ${h0.length} nombre${h0.length>1?"s":""} de cuenta sin relacionar</b> Hay pagos o movimientos registrados con una cuenta que ya no existe con ese nombre (se renombró o se sincronizó distinto), por eso no se descuentan. Indica a qué cuenta pertenece cada uno.`;
+  if (!S.huerOpen) return h + `<div class="actions"><button type="button" class="btn sm primary" data-act="hueropen">Revisar</button></div></div>`;
+  S.huerSel = S.huerSel || {};
+  h += h0.map((o,i)=>`<fieldset class="dup-g"><legend>${esc(o.n)}</legend><p class="sub" style="margin:2px 0">${o.k} registro${o.k>1?"s":""} · ${fmt(o.t)} · ${o.d.map(esc).join(" · ")}${o.k>3?" …":""}</p>
+    <select data-huer="${i}" aria-label="Cuenta para ${esc(o.n)}"><option value="">Dejar sin asignar</option>${l.map((c,j)=>`<option value="${j}"${S.huerSel[i]==j?" selected":""}>${esc(c.n)} · ${fmt(ctaSaldo(c))}</option>`).join("")}</select></fieldset>`).join("");
+  return h + `<div class="actions"><button type="button" class="btn sm" data-act="huercancel">Cancelar</button><button type="button" class="btn sm primary" data-act="huerok">Asignar</button></div></div>`;
+}
 function ctaDups(){ const l = (S.ctas?.list)||[], g = new Map(); l.forEach((c,i)=>{ const k = String(c.n||"").trim(); if (!g.has(k)) g.set(k, []); g.get(k).push(i); }); return [...g.entries()].filter(([,ix])=>ix.length>1); }
 function ctaDupHTML(){
   const d = ctaDups(); if (!d.length) return "";
@@ -2141,9 +2165,17 @@ function ctaDupHTML(){
   return h + `<div class="actions"><button type="button" class="btn sm primary" data-act="dupok">Unir y conservar las elegidas</button><button type="button" class="btn sm" data-act="dupcancel">Después</button></div></div>`;
 }
 function ctaSaldoBase(c){ return ctaSaldo(c); }
+document.addEventListener("change", e=>{ const n = e.target.dataset?.huer; if (n==null) return; S.huerSel = S.huerSel||{}; S.huerSel[n] = e.target.value; });
 document.addEventListener("change", e=>{ const n = e.target.dataset?.dupn; if (n==null) return; S.dupSel = S.dupSel||{}; S.dupSel[n] = +e.target.value; });
 document.addEventListener("click", async e=>{
   const a = e.target.closest("[data-act]"); if (!a) return; const act = a.dataset.act;
+  if (act==="hueropen"){ e.stopImmediatePropagation(); S.huerOpen = true; S.huerSel = {}; renderCuentas(); return; }
+  if (act==="huercancel"){ e.stopImmediatePropagation(); S.huerOpen = false; renderCuentas(); return; }
+  if (act==="huerok"){ e.stopImmediatePropagation();
+    const h0 = ctaHuerfanas(), list = S.ctas.list.map(c=>({...c})); let n = 0;
+    h0.forEach((o,i)=>{ const j = S.huerSel?.[i]; if (j===undefined || j==="") return; const c = list[+j]; if (!c) return; c.alias = [...new Set([...(c.alias||[]), o.n])]; n++; });
+    S.huerOpen = false; S.huerSel = {}; if (!n){ renderCuentas(); return; }
+    S.ctas = {...S.ctas, list}; if (db) await save(()=>db.doc("config/cuentas").set({...S.ctas, list})); renderCuentas(); updAb(); return; }
   if (act==="dupopen"){ e.stopImmediatePropagation(); S.dupOpen = true; S.dupSel = {}; renderCuentas(); return; }
   if (act==="dupcancel"){ e.stopImmediatePropagation(); S.dupOpen = false; renderCuentas(); return; }
   if (act==="dupok"){ e.stopImmediatePropagation();
