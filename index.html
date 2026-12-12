@@ -4028,7 +4028,7 @@ document.addEventListener("click", e=>{
 const REV_AYUDA = {
   "Movimientos": "Abre el movimiento en Inicio (toca el día) y corrige la cuenta o el monto; si era un duplicado, bórralo.",
   "Transferencias": "Cuentas › Historial de transferencias › toca la transferencia y corrige origen, destino o monto.",
-  "Pagos de tarjeta": "Wallet › tarjeta › periodo: quita el pago con × y regístralo de nuevo, o usa Cambiar estado.",
+  "Pagos de tarjeta": "Wallet › tarjeta › periodo: cambia el estado con la etiqueta de arriba (Pagado / Parcial ▾), o quita el pago con × y regístralo de nuevo con el monto correcto.",
   "Cuentas": "Cuentas › toca la cuenta › ✏️ para corregir nombre o saldo."
 };
 function revFixHTML(g){
@@ -4037,9 +4037,12 @@ function revFixHTML(g){
   if (ch) h += `<button class="btn sm primary" data-act="revfix" data-t="choq">🔧 Unir copias viejas de cuentas (${ch})</button>`;
   if (hu) h += `<button class="btn sm primary" data-act="revfix" data-t="huer">🔧 Asignar cuentas que no existen (${hu})</button>`;
   if (du) h += `<button class="btn sm primary" data-act="revfix" data-t="dup">🔧 Unir cuentas repetidas (${du})</button>`;
+  const est = revEstados().length;
+  if (est) h += `<button class="btn sm primary" data-act="revfix" data-t="estado">🔧 Marcar como pagados los periodos ya cubiertos (${est})</button>`;
   const manual = Object.keys(g).filter(k=>REV_AYUDA[k]);
   return (h ? `<div class="actions" style="flex-wrap:wrap">${h}</div>` : "") + (manual.length ? `<details class="rev-help"><summary>¿Cómo corrijo el resto a mano?</summary><ul class="rev-l">${manual.map(k=>`<li><b>${k}:</b> ${REV_AYUDA[k]}</li>`).join("")}</ul></details>` : "");
 }
+function revEstados(){ return S.periods.filter(p=>{ const pg = p.pagos||[]; if (!pg.length || p.status==="pagado") return false; const t = r2(total(p)); return t>0 && r2(pg.reduce((a,g)=>a+(+g.m||0),0)) >= t - 0.009; }); }
 function revFirma(R){ let h = 0; const t = R.map(r=>r.txt).join("|"); for (let i=0;i<t.length;i++) h = (h*31 + t.charCodeAt(i))|0; return R.length+":"+h; }
 let revT = null;
 function revAuto(){
@@ -4061,6 +4064,8 @@ document.addEventListener("click", e=>{
   const a = e.target.closest?.("[data-act]"); if (!a) return;
   if (a.dataset.act==="revlater"){ e.stopImmediatePropagation(); try{ localStorage.setItem("mf-revOk", revFirma(revisarDatos())); }catch(_){} document.getElementById("rev-toast")?.remove(); }
   if (a.dataset.act==="revopen") document.getElementById("rev-toast")?.remove();
+  if (a.dataset.act==="revfix" && a.dataset.t==="estado"){ e.stopImmediatePropagation(); const ps = revEstados();
+    (async()=>{ if (db) await save(async()=>{ for (const p of ps) await db.doc("periods/"+p.id).update({status:"pagado"}); }); setTimeout(()=>{ const b = document.getElementById("revx"); if (b && !b.hidden) revRender(); }, 300); })(); return; }
   if (a.dataset.act==="revfix"){ e.stopImmediatePropagation(); const t = a.dataset.t;
     const b = document.getElementById("revx"); if (b){ b.hidden = true; b.innerHTML = ""; } if (!S.sheet && !S.tx && !S.xl) document.body.classList.remove("locked");
     S.choqOpen = t==="choq"; S.huerOpen = t==="huer"; S.dupOpen = t==="dup"; S.choqSel = {}; S.huerSel = {}; S.dupSel = {}; S.trfView = false; S.ctaUbi = false;

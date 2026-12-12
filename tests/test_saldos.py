@@ -227,6 +227,14 @@ async def main():
         await pg.click("#rev-toast [data-act=revlater]"); await pg.evaluate("() => { renderCuentas(); }"); await pg.wait_for_timeout(3200)
         check("Con × no vuelve a avisar hasta que cambie algo", await pg.evaluate("() => !document.getElementById('rev-toast')"))
 
+        await pg.evaluate("() => db.doc('periods/p1').update({status:'parcial'})")
+        await esperar(pg, "() => S.periods[0].status==='parcial'")
+        await pg.evaluate("() => revRender()")
+        check("Periodo cubierto pero 'parcial': ofrece botón", await esperar(pg, "() => !!document.querySelector('#revx [data-act=revfix][data-t=estado]')"))
+        await pg.click("#revx [data-act=revfix][data-t=estado]")
+        check("…y lo marca como pagado", await esperar(pg, "() => S.periods[0].status==='pagado'"))
+        await pg.evaluate("() => { const b = document.getElementById('revx'); if (b){ b.hidden = true; b.innerHTML = ''; } }")
+
         print("8. Aviso de guardado")
         await pg.evaluate("() => save(()=>Promise.reject(new Error('falla simulada')))")
         await esperar(pg, "() => !!document.getElementById('save-err')", 4000)
