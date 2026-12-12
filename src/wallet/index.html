@@ -396,6 +396,7 @@ html:root.th-dark.th-green{--bg:#141a0d; --surface:#222a1d; --ink:#eef3ea; --mut
 .cg-ic.on{background:var(--accent);box-shadow:0 0 0 3px var(--surface),0 0 0 5px var(--accent)}
 
 .bk-toast{position:fixed;left:12px;right:12px;top:calc(68px + env(safe-area-inset-top));z-index:60;display:flex;gap:8px;align-items:center;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:10px 12px;box-shadow:0 8px 24px rgba(0,0,0,.18);font-size:14px;max-width:560px;margin:0 auto}
+.rev-badge{margin-left:auto;background:#d33;color:#fff;border-radius:10px;padding:0 7px;font-size:12px;line-height:18px}.rev-help{margin:10px 0}.rev-help summary{cursor:pointer;font-weight:600}
 .bk-toast span{flex:1}
 .bk-pref{display:flex;flex-direction:column;gap:4px;padding:8px 14px;font-size:13px;color:var(--muted)}
 .bk-pref select{border:1px solid var(--line);border-radius:8px;padding:6px;background:var(--bg);color:var(--ink);font:inherit}
@@ -3992,7 +3993,7 @@ function revRender(){
     const t = cuentasTotals();
     h = `<p class="sub" style="margin-top:0">Revisa los registros posteriores al ${dLong(BASE_CTAS)} que afectan tus saldos. No modifica nada.</p>
       <p>Balance: <b class="num">${fmt(t.total)}</b> · Todas las cuentas: <b class="num">${fmt(t.todas)}</b></p>` +
-      (R.length ? `<p><b>⚠️ ${R.length} ${R.length===1?"detalle":"detalles"} por revisar</b></p>` + Object.entries(g).map(([k,v])=>`<h3 style="margin:14px 0 6px">${k} (${v.length})</h3><ul class="rev-l">${v.slice(0,100).map(r=>`<li>${r.txt}</li>`).join("")}${v.length>100?`<li class="sub">…y ${v.length-100} más</li>`:""}</ul>`).join("")
+      (R.length ? `<p><b>⚠️ ${R.length} ${R.length===1?"detalle":"detalles"} por revisar</b></p>` + revFixHTML(g) + Object.entries(g).map(([k,v])=>`<h3 style="margin:14px 0 6px">${k} (${v.length})</h3><ul class="rev-l">${v.slice(0,100).map(r=>`<li>${r.txt}</li>`).join("")}${v.length>100?`<li class="sub">…y ${v.length-100} más</li>`:""}</ul>`).join("")
       : `<p><b>✅ Todo cuadra.</b> Todos los movimientos, transferencias y pagos apuntan a cuentas existentes, las divisiones suman su total y los pagos coinciden con sus periodos.</p>`);
   }
   box.innerHTML = `<div class="sheet-in"><div class="sheet-top"><button class="btn" data-act="revclose" aria-label="Cerrar">←</button><b>Revisión de datos</b></div><div class="panel">${h}</div></div>`;
@@ -4002,6 +4003,49 @@ document.addEventListener("click", e=>{
   const a = e.target.closest?.("[data-act]"); if (!a) return;
   if (a.dataset.act==="revopen"){ e.stopImmediatePropagation(); if (typeof openDrawer==="function") openDrawer(false); revRender(); }
   if (a.dataset.act==="revclose"){ e.stopImmediatePropagation(); const b = document.getElementById("revx"); if (b){ b.hidden = true; b.innerHTML = ""; } if (!S.sheet && !S.tx && !S.xl) document.body.classList.remove("locked"); }
+}, true);
+
+/* ---- Corregir desde la revisión y aviso automático ---- */
+const REV_AYUDA = {
+  "Movimientos": "Abre el movimiento en Inicio (toca el día) y corrige la cuenta o el monto; si era un duplicado, bórralo.",
+  "Transferencias": "Cuentas › Historial de transferencias › toca la transferencia y corrige origen, destino o monto.",
+  "Pagos de tarjeta": "Wallet › tarjeta › periodo: quita el pago con × y regístralo de nuevo, o usa Cambiar estado.",
+  "Cuentas": "Cuentas › toca la cuenta › ✏️ para corregir nombre o saldo."
+};
+function revFixHTML(g){
+  const ch = typeof ctaChoques==="function" ? ctaChoques().length : 0, hu = typeof ctaHuerfanas==="function" ? ctaHuerfanas().length : 0, du = typeof ctaDups==="function" ? ctaDups().length : 0;
+  let h = "";
+  if (ch) h += `<button class="btn sm primary" data-act="revfix" data-t="choq">🔧 Unir copias viejas de cuentas (${ch})</button>`;
+  if (hu) h += `<button class="btn sm primary" data-act="revfix" data-t="huer">🔧 Asignar cuentas que no existen (${hu})</button>`;
+  if (du) h += `<button class="btn sm primary" data-act="revfix" data-t="dup">🔧 Unir cuentas repetidas (${du})</button>`;
+  const manual = Object.keys(g).filter(k=>REV_AYUDA[k]);
+  return (h ? `<div class="actions" style="flex-wrap:wrap">${h}</div>` : "") + (manual.length ? `<details class="rev-help"><summary>¿Cómo corrijo el resto a mano?</summary><ul class="rev-l">${manual.map(k=>`<li><b>${k}:</b> ${REV_AYUDA[k]}</li>`).join("")}</ul></details>` : "");
+}
+function revFirma(R){ let h = 0; const t = R.map(r=>r.txt).join("|"); for (let i=0;i<t.length;i++) h = (h*31 + t.charCodeAt(i))|0; return R.length+":"+h; }
+let revT = null;
+function revAuto(){
+  clearTimeout(revT); revT = setTimeout(()=>{
+    if (!HIST.loaded || !S.ctas?.list?.length || document.documentElement.classList.contains("mf-locked")) return;
+    const R = revisarDatos(), btn = document.querySelector('[data-act="revopen"]');
+    if (btn){ let b = btn.querySelector(".rev-badge"); if (R.length){ if (!b){ b = document.createElement("b"); b.className = "rev-badge"; btn.appendChild(b); } b.textContent = R.length; } else b?.remove(); }
+    const t = document.getElementById("rev-toast");
+    if (!R.length){ t?.remove(); try{ localStorage.removeItem("mf-revOk"); }catch(_){} return; }
+    let ok = null; try{ ok = localStorage.getItem("mf-revOk"); }catch(_){}
+    if (ok === revFirma(R) || t) return;
+    const d = document.createElement("div"); d.id = "rev-toast"; d.className = "bk-toast"; d.setAttribute("role","alert");
+    d.innerHTML = `<span>⚠️ Tus datos tienen ${R.length} ${R.length===1?"detalle":"detalles"} por revisar (pueden afectar tus saldos).</span><button class="btn sm primary" data-act="revopen">Revisar</button><button class="iconbtn" data-act="revlater" aria-label="Recordar después">×</button>`;
+    document.body.appendChild(d);
+  }, 2500);
+}
+if (typeof renderCuentas==="function"){ const rc0 = renderCuentas; renderCuentas = function(){ const r = rc0.apply(this, arguments); revAuto(); return r; }; }
+document.addEventListener("click", e=>{
+  const a = e.target.closest?.("[data-act]"); if (!a) return;
+  if (a.dataset.act==="revlater"){ e.stopImmediatePropagation(); try{ localStorage.setItem("mf-revOk", revFirma(revisarDatos())); }catch(_){} document.getElementById("rev-toast")?.remove(); }
+  if (a.dataset.act==="revopen") document.getElementById("rev-toast")?.remove();
+  if (a.dataset.act==="revfix"){ e.stopImmediatePropagation(); const t = a.dataset.t;
+    const b = document.getElementById("revx"); if (b){ b.hidden = true; b.innerHTML = ""; } if (!S.sheet && !S.tx && !S.xl) document.body.classList.remove("locked");
+    S.choqOpen = t==="choq"; S.huerOpen = t==="huer"; S.dupOpen = t==="dup"; S.choqSel = {}; S.huerSel = {}; S.dupSel = {}; S.trfView = false; S.ctaUbi = false;
+    location.hash = "#cuentas"; renderCuentas(); setTimeout(()=>document.querySelector(".dup-box")?.scrollIntoView({block:"start", behavior:"smooth"}), 150); }
 }, true);
 
 /* ================= Aviso visible cuando no se puede guardar ================= */

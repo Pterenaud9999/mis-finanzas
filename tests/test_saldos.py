@@ -211,6 +211,22 @@ async def main():
         check("La copia vieja va a la Papelera", await esperar(pg, "() => (S.trash||[]).some(t=>t.tipo==='cta' && t.data?.id==='aold')"))
         check("Revisar datos ya no reporta nombres repetidos", await pg.evaluate("() => !revisarDatos().some(x=>x.grupo==='Cuentas')"))
 
+        print("7d. Aviso automático y corregir desde Revisar datos")
+        await pg.evaluate("""() => { const l = S.ctas.list.map(c=>({...c})); l.push({id:'bold', n:'B viejo', s:0, t:true}); const b = l.find(c=>c.n==='B'); b.alias = [...(b.alias||[]), 'B viejo'];
+          S.ctas = {...S.ctas, list:l}; try{ localStorage.removeItem('mf-revOk'); }catch(_){} renderCuentas(); }""")
+        check("Aparece el aviso automático sin abrir nada", await esperar(pg, "() => !!document.getElementById('rev-toast')", 6000))
+        await pg.click("#rev-toast [data-act=revopen]")
+        check("Revisar datos ofrece el botón para unir", await esperar(pg, "() => !!document.querySelector('#revx [data-act=revfix][data-t=choq]')"))
+        await pg.click("#revx [data-act=revfix][data-t=choq]")
+        check("El botón lleva a Cuentas con la herramienta abierta", await esperar(pg, "() => S.choqOpen && !!document.querySelector('[data-act=choqok]')"))
+        await pg.evaluate("() => { S.choqSel = {}; return ctaChoqAplicar(); }")
+        ok = await esperar(pg, "() => !S.ctas.list.some(c=>c.n==='B viejo') && !revisarDatos().some(x=>x.grupo==='Cuentas')", 6000)
+        check("Al corregir, ese detalle desaparece de la revisión", ok)
+        await pg.evaluate("() => { document.getElementById('rev-toast')?.remove(); localStorage.removeItem('mf-revOk'); revAuto(); }")
+        await esperar(pg, "() => !!document.getElementById('rev-toast')", 6000)
+        await pg.click("#rev-toast [data-act=revlater]"); await pg.evaluate("() => { renderCuentas(); }"); await pg.wait_for_timeout(3200)
+        check("Con × no vuelve a avisar hasta que cambie algo", await pg.evaluate("() => !document.getElementById('rev-toast')"))
+
         print("8. Aviso de guardado")
         await pg.evaluate("() => save(()=>Promise.reject(new Error('falla simulada')))")
         await esperar(pg, "() => !!document.getElementById('save-err')", 4000)
