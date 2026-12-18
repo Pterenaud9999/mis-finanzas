@@ -392,7 +392,7 @@ html:root.th-dark.th-green{--bg:#141a0d; --surface:#222a1d; --ink:#eef3ea; --mut
 .cg-ic.on{background:var(--accent);box-shadow:0 0 0 3px var(--surface),0 0 0 5px var(--accent)}
 
 .bk-toast{position:fixed;left:12px;right:12px;top:calc(68px + env(safe-area-inset-top));z-index:60;display:flex;gap:8px;align-items:center;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:10px 12px;box-shadow:0 8px 24px rgba(0,0,0,.18);font-size:14px;max-width:560px;margin:0 auto}
-.ini-tag{display:inline-block;font-size:11px;line-height:16px;padding:0 6px;border-radius:8px;margin-left:4px;white-space:nowrap;vertical-align:middle}.ini-tag.ok{background:rgba(46,160,67,.15);color:#2e7d32}.ini-tag.no{background:rgba(230,140,0,.18);color:#b26a00}
+.ini-tag{display:inline-block;font-size:11px;line-height:16px;padding:0 6px;border-radius:8px;margin-left:4px;white-space:nowrap;vertical-align:middle}.ini-tag.ok{background:rgba(46,160,67,.15);color:#2e7d32}.ini-tag.no{background:rgba(230,140,0,.18);color:#b26a00}.ini-tag.hist{background:rgba(128,128,128,.15);color:var(--muted,#888)}.ini-tag.eq{background:rgba(40,110,220,.14);color:#2a62c9}
 .rev-badge{margin-left:auto;background:#d33;color:#fff;border-radius:10px;padding:0 7px;font-size:12px;line-height:18px}.rev-help{margin:10px 0}.rev-help summary{cursor:pointer;font-weight:600}
 .bk-toast span{flex:1}
 .bk-pref{display:flex;flex-direction:column;gap:4px;padding:8px 14px;font-size:13px;color:var(--muted)}
@@ -784,7 +784,7 @@ function periodTab(p){
   h += `<div class="ptab-b"><div class="ptab-st">${statusSelect(p,true)}${p.fechaRevisar?'<span class="chipst under">Fecha por revisar</span>':""}${p.fechaEstimada?`<span class="chipst under">Fecha estimada · antes ${dLong(p.dueOriginal)}</span>`:""}</div><table class="xt">` + items.map(it =>
     (S.editRow && S.editRow.p===p.id && S.editRow.i===it.i)
       ? `<tr><td colspan="3" class="ef-cell">${rowForm(p.id,it)}</td></tr>`
-      : `<tr class="r" tabindex="0" data-act="editrow" data-p="${id}" data-i="${it.i}"><td class="d">${it.fecha?dShort(it.fecha):"—"}</td><td>${esc(it.concepto)}${it.pagoId?' <span class="paid-tag">✓ pagado</span>':""}${it.adelanto?"":enInicio(it)?' <span class="ini-tag ok" title="Registrado en Inicio">Inicio ✓</span>':' <span class="ini-tag no" title="No está en Inicio">Solo Wallet</span>'}</td><td class="n num${it.pagoId?" paid":""}">${fmt(+it.monto)}</td></tr>`).join("") + `</table>`;
+      : `<tr class="r" tabindex="0" data-act="editrow" data-p="${id}" data-i="${it.i}"><td class="d">${it.fecha?dShort(it.fecha):"—"}</td><td>${esc(it.concepto)}${it.pagoId?' <span class="paid-tag">✓ pagado</span>':""}${it.adelanto?"":enInicio(it)?' <span class="ini-tag ok" title="Registrado en Inicio">Inicio ✓</span>':esHist(it,p)?' <span class="ini-tag hist" title="Anterior al uso completo de la app; no hace falta pasarlo a Inicio">Histórico</span>':iniMatch(p,it)?' <span class="ini-tag eq" title="Hay un gasto igual en Inicio sin vincular; al pasarlo se vincula">En Inicio ≈</span>':' <span class="ini-tag no" title="No está en Inicio">Solo Wallet</span>'}</td><td class="n num${it.pagoId?" paid":""}">${fmt(+it.monto)}</td></tr>`).join("") + `</table>`;
   if (!items.length) h += `<div class="ef sub">Sin gastos en este periodo.</div>`;
   if (S.addRow===p.id) h += `<div class="ef">${rowForm(p.id,null)}</div>`;
   if (S.chDate===p.id) h += `<form class="f ef" data-form="chdate" data-p="${id}"><label for="cd-date">Nueva fecha límite<input id="cd-date" type="date" required value="${esc(p.due)}"></label>
@@ -2720,7 +2720,13 @@ function movIds(){ const ms = allMonths(), k = ms.map(ym=>{ const a = monthItems
   if (!movIdsC || movIdsT!==k){ movIdsC = new Set(ms.flatMap(ym=>monthItems(ym).map(y=>y.id))); movIdsT = k; } return movIdsC; }
 const enInicio = it => !!it.movId && movIds().has(it.movId);
 const iniCand = it => !enInicio(it) && !it.adelanto && +it.monto>0;
-function iniIdxAll(p){ return (p.items||[]).map((it,i)=>i).filter(i=>iniCand(p.items[i])); }
+const esHist = (it, p) => ((it.fecha || p?.due || "") <= BASE_CTAS); // antes de usar la app completa: no hace falta pasarlo a Inicio
+function iniIdxAll(p){ return (p.items||[]).map((it,i)=>i).filter(i=>iniCand(p.items[i]) && !esHist(p.items[i], p)); }
+function movLinked(){ const s = new Set(); S.periods.forEach(p=>(p.items||[]).forEach(i=>{ if (i.movId) s.add(i.movId); })); return s; }
+function iniMatch(p, it, usados){ // gasto igual ya capturado en Inicio y sin vincular: se vincula en vez de crear otro
+  if (!it.fecha) return null; const lk = movLinked(), dd = f=>Math.abs((new Date(f+"T12:00")-new Date(it.fecha+"T12:00"))/864e5);
+  let best = null; allMonths().forEach(ym=>monthItems(ym).forEach(y=>{ if (y.t!=="g" || y.tdc!==p.card || lk.has(y.id) || usados?.has(y.id) || Math.abs((+y.m||0)-(+it.monto||0))>0.005) return;
+    const d = dd(y.f); if (d<=3 && (!best || d<best.d)) best = {y, d}; })); return best?.y || null; }
 function iniState(p, idxs){
   const st = (S.iniSt = S.iniSt||{})[p.id] = S.iniSt[p.id]||{};
   idxs.forEach(i=>{ if (!st[i]){ const it = p.items[i]; st[i] = {on: !/^\d+\/\d+\s/.test(it.concepto||""), cat: iniGuess(it.concepto)}; } });
@@ -2730,14 +2736,15 @@ function iniHTML(p, idxs, nota){
   if (!idxs.length) return "";
   const st = iniState(p, idxs), cats = catList("g");
   return `<div class="full ini"><b>📥 Agregar a Inicio</b> <span class="sub">${nota||"Se registran en su día como gasto con TDC (no se descuentan de tus cuentas otra vez)."}</span>
-    <div class="pay-its">${idxs.map(i=>{ const it = p.items[i], s = st[i]; return `<div class="pay-it ini-it"><input type="checkbox" aria-label="Agregar ${esc(it.concepto)}" data-inion="${i}" data-p="${esc(p.id)}" ${s.on?"checked":""}><span>${it.fecha?dShort(it.fecha):"—"}</span><span>${esc(it.concepto)}<select data-inicat="${i}" data-p="${esc(p.id)}" aria-label="Categoría"${s.on&&!s.cat?' class="ini-miss"':""}><option value="">Categoría…</option>${cats.map(c=>`<option${s.cat===c?" selected":""}>${esc(c)}</option>`).join("")}</select></span><b class="num">${fmt(+it.monto)}</b></div>`; }).join("")}</div>
+    <div class="pay-its">${idxs.map(i=>{ const it = p.items[i], s = st[i]; return `<div class="pay-it ini-it"><input type="checkbox" aria-label="Agregar ${esc(it.concepto)}" data-inion="${i}" data-p="${esc(p.id)}" ${s.on?"checked":""}><span>${it.fecha?dShort(it.fecha):"—"}</span><span>${esc(it.concepto)}${(()=>{ const y = iniMatch(p, it); return y ? `<span class="sub"> · ya está en Inicio («${esc(y.n||y.cat||"")}» ${dShort(y.f)}): se vincula, no se duplica</span>` : ""; })()}<select ${iniMatch(p, it)?"hidden ":""}data-inicat="${i}" data-p="${esc(p.id)}" aria-label="Categoría"${s.on&&!s.cat?' class="ini-miss"':""}><option value="">Categoría…</option>${cats.map(c=>`<option${s.cat===c?" selected":""}>${esc(c)}</option>`).join("")}</select></span><b class="num">${fmt(+it.monto)}</b></div>`; }).join("")}</div>
     ${S.iniErr===p.id?'<div class="tx-warn" role="alert">Elige la categoría de los conceptos marcados.</div>':""}</div>`;
 }
 function iniBuild(p, idxs, fechaDef){
   const st = (S.iniSt||{})[p.id]||{}, c = card(p.card), sel = idxs.filter(i=>st[i]?.on);
-  if (sel.some(i=>!st[i].cat)) return null;
+  const usados = new Set(), match = {}; sel.forEach(i=>{ const y = iniMatch(p, p.items[i], usados); if (y){ match[i] = y.id; usados.add(y.id); } });
+  if (sel.some(i=>!match[i] && !st[i].cat)) return null;
   const movs = [], links = {};
-  sel.forEach((i,k)=>{ const it = p.items[i], id = "m"+Date.now().toString(36)+k.toString(36)+Math.random().toString(36).slice(2,5);
+  sel.forEach((i,k)=>{ if (match[i]){ links[i] = match[i]; return; } const it = p.items[i], id = "m"+Date.now().toString(36)+k.toString(36)+Math.random().toString(36).slice(2,5);
     movs.push({id, t:"g", f:it.fecha||fechaDef, cat:st[i].cat, cta:"TDC "+(c?cname(c):p.card), m:r2(+it.monto), n:String(it.concepto||"").trim(), tdc:p.card, pago:"contado"});
     links[i] = id; });
   return {movs, links};
@@ -2873,7 +2880,7 @@ document.addEventListener("click", async e=>{
       case "inigo": { if (!p) return; const last = (p.pagos||[]).map(g=>g.f).sort().pop()||todayISO, ini = iniBuild(p, iniIdxAll(p), last);
         if (!ini){ S.iniErr = p.id; renderDetail(); return; }
         S.iniFor = null; S.iniErr = null; if (S.iniSt) delete S.iniSt[p.id];
-        if (!ini.movs.length){ renderDetail(); return; }
+        if (!Object.keys(ini.links).length){ renderDetail(); return; }
         const items = (p.items||[]).map((it,i)=>ini.links[i] ? {...it, movId:ini.links[i], cuota:1} : {...it});
         await save(async()=>{ await iniWrite(ini.movs); await db.doc("periods/"+p.id).update({items}); }); movIdsC = null; renderDetail(); return; }
       case "paynew": if (p){ openPay(p); renderDetail(); } return;

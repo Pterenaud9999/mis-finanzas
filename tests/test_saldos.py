@@ -299,6 +299,22 @@ async def main():
         check("…queda vinculado (Inicio ✓) y sin duplicar en la tarjeta", r)
         await pg.evaluate("() => { S.sheet = false; renderDetail(); }")
 
+        print("7i. Gastos históricos y vincular con uno ya capturado")
+        await pg.evaluate("""async () => { const p = S.periods.find(q=>q.id==='p1');
+          await writeMonth('2026-12', [...monthItems('2026-12'), {id:'mya1', t:'g', f:'2026-12-13', cat:'X', m:61.5, n:'Ya en inicio', tdc:'k1', cta:'TDC', pago:'contado'}]);
+          await db.doc('periods/p1').update({items:[...(p.items||[]).map(i=>({...i})), {fecha:'2026-10-01', concepto:'Viejo', monto:20}, {fecha:'2026-12-14', concepto:'Igual a uno de Inicio', monto:61.5}]}); }""")
+        await esperar(pg, "() => S.periods.find(q=>q.id==='p1').items.some(i=>i.concepto==='Viejo')")
+        await pg.evaluate("() => { card('k1').tipo = 'TDC'; S.yr = 'todo'; S.sel = 'k1'; S.sheet = true; S.openP = 'p1'; renderDetail(); }")
+        tags = await pg.evaluate("() => Object.fromEntries([...document.querySelectorAll('#detail tr.r')].map(t=>[t.cells[1].firstChild.textContent.trim(), t.querySelector('.ini-tag')?.textContent||'']))")
+        check("Gasto anterior a la app: «Histórico», no se pide pasarlo", tags.get("Viejo") == "Histórico" and await pg.evaluate("() => !iniIdxAll(S.periods.find(q=>q.id==='p1')).some(i=>S.periods.find(q=>q.id==='p1').items[i].concepto==='Viejo')"), tags)
+        check("Gasto igual ya capturado en Inicio: «En Inicio ≈»", tags.get("Igual a uno de Inicio") == "En Inicio ≈", tags)
+        n0 = await pg.evaluate("() => allMonths().flatMap(ym=>monthItems(ym)).length")
+        await pg.evaluate("() => { const p = S.periods.find(q=>q.id==='p1'); S.iniSt = {p1:{}}; iniIdxAll(p).forEach(i=>S.iniSt.p1[i] = {on: p.items[i].concepto==='Igual a uno de Inicio', cat:''}); S.iniFor = 'p1'; renderDetail(); document.querySelector('#detail [data-act=inigo]').click(); }")
+        ok = await esperar(pg, "() => S.periods.find(q=>q.id==='p1').items.find(i=>i.concepto==='Igual a uno de Inicio')?.movId === 'mya1'")
+        n1 = await pg.evaluate("() => allMonths().flatMap(ym=>monthItems(ym)).length")
+        check("Al pasarlo se vincula con el existente, sin crear otro", ok and n1 == n0, [ok, n0, n1])
+        await pg.evaluate("() => { S.sheet = false; renderDetail(); }")
+
         print("8. Aviso de guardado")
         await pg.evaluate("() => save(()=>Promise.reject(new Error('falla simulada')))")
         await esperar(pg, "() => !!document.getElementById('save-err')", 4000)
