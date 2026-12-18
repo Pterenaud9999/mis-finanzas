@@ -162,7 +162,7 @@ function periodTab(p){
   if (S.chDate===p.id) h += `<form class="f ef" data-form="chdate" data-p="${id}"><label for="cd-date">Nueva fecha límite<input id="cd-date" type="date" required value="${esc(p.due)}"></label>
     <div class="actions" style="align-items:flex-end"><button class="btn primary" type="submit">Guardar</button><button class="btn" type="button" data-act="cancel">Cancelar</button></div></form>`;
   h += pagosHTML(p);
-  h += `<div class="blk-a"><button class="btn sm primary" data-act="addrow" data-p="${id}">+ Agregar gasto</button><button class="btn sm" data-act="paynew" data-p="${id}">💸 Registrar pago</button><button class="btn sm" data-act="chdate" data-p="${id}">Cambiar fecha</button>
+  h += `<div class="blk-a"><button class="btn sm primary" data-act="addini" data-p="${id}">+ Agregar gasto en Inicio</button><button class="btn sm" data-act="paynew" data-p="${id}">💸 Registrar pago</button><button class="btn sm" data-act="chdate" data-p="${id}">Cambiar fecha</button>
     <button class="btn sm danger" data-act="delper" data-p="${id}">${S.confirmDel===p.id?"Confirmar eliminar":"Eliminar periodo"}</button></div>${S.confirmDel===p.id && (p.items||[]).some(i=>i.movId) ? (()=>{ const n = (p.items||[]).filter(i=>i.movId).length;
       return `<div class="ef tx-warn" role="alert">💡 <b>Este periodo tiene ${n} gasto${n>1?"s":""} registrado${n>1?"s":""} también en Inicio.</b> ¿Qué hago con ${n>1?"ellos":"él"}? Si la fecha estaba mal, muévelos al siguiente periodo.
       <div class="actions"><button class="btn sm primary" data-act="delper" data-mode="mover" data-p="${id}">Mover al siguiente periodo</button><button class="btn sm danger" data-act="delper" data-mode="ambos" data-p="${id}">Eliminar también de Inicio</button><button class="btn sm" data-act="delper" data-mode="wallet" data-p="${id}">Solo quitar de la Wallet</button><button class="btn sm" data-act="cancel">Cancelar</button></div></div>`; })() : ""}</div>`;
@@ -488,6 +488,7 @@ document.addEventListener("click", async e=>{
     case "togglep": { const was=S.openP===pid; resetForms(); S.openP = was?null:pid; break; }
     case "editrow": resetForms(); S.editRow={p:pid,i:idx}; break;
     case "addrow": resetForms(); S.addRow=pid; break;
+    case "addini": { const P0 = S.periods.find(q=>q.id===pid); resetForms(); S.sheet = false; renderDetail(); location.hash = "#inicio"; openTx(null); S.tx.t = "g"; if (P0) S.tx.tdc = P0.card; renderTx(); S.txSnap = JSON.stringify(S.tx); return; }
     case "chdate": resetForms(); S.chDate=pid; break;
     case "newper": resetForms(); S.newPer=true; break;
     case "editcard": { const was=S.editing; resetForms(); S.editing=!was; const c0=card(S.sel); S.apDraft=(c0?.apartados||[]).map(x=>({...x})); break; }

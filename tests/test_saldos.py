@@ -271,6 +271,15 @@ async def main():
         r = await pg.evaluate("() => { const its = S.periods.flatMap(p=>p.items||[]).filter(i=>Math.abs(i.monto-45.6)<0.005); return [its.length, its.every(i=>!!i.movId)]; }")
         check("«Es el mismo» lo vincula sin crear otro en la tarjeta", r == [1, True], r)
 
+        print("7g. Agregar gasto desde la Wallet abre Inicio")
+        await pg.evaluate("() => { S.tx = null; location.hash = '#wallet'; card('k1').tipo = 'TDC'; S.yr = 'todo'; S.sel = 'k1'; S.sheet = true; S.openP = S.periods.find(p=>p.card==='k1')?.id; renderDetail(); }")
+        ok = await esperar(pg, "() => !!document.querySelector('[data-act=addini]') && !document.querySelector('[data-act=addrow]')")
+        check("La Wallet ya no agrega gastos aparte: botón «Agregar gasto en Inicio»", ok)
+        await pg.click("[data-act=addini]")
+        r = await esperar(pg, "() => location.hash==='#inicio' && S.tx && S.tx.nuevo && S.tx.tdc==='k1'")
+        check("…abre el formulario de Inicio con la tarjeta elegida", r)
+        await pg.evaluate("() => closeTx()")
+
         print("8. Aviso de guardado")
         await pg.evaluate("() => save(()=>Promise.reject(new Error('falla simulada')))")
         await esperar(pg, "() => !!document.getElementById('save-err')", 4000)
