@@ -128,7 +128,7 @@ function revDups(){
   S.periods.forEach(p=>{ if ((p.due||"") < BASE_CTAS) return; const its = (p.items||[]);
     its.forEach((a,i)=>{ if (a.adelanto || !(+a.monto>0) || !a.fecha) return;
       for (let j=i+1;j<its.length;j++){ const b = its[j]; if (b.adelanto || !b.fecha) continue;
-        const mismo = a.movId && a.movId===b.movId; if (mismo && (a.cuota||1)!==(b.cuota||1)) continue;
+        const mismo = a.movId && a.movId===b.movId; if (mismo && ((a.cuota||1)!==(b.cuota||1) || (a.parte||0)!==(b.parte||0))) continue;
         if (Math.abs((+a.monto||0)-(+b.monto||0))>0.005 || dupDias(a.fecha,b.fecha)>DUP_DIAS) continue;
         const k = ["p", p.id, a.fecha, a.concepto, a.monto, b.fecha, b.concepto, b.monto].join("|"); if (ign.has(k)) continue;
         out.push({k, tipo:"p", p, a, b, mismo, nom: card(p.card)?.nombre || "Tarjeta"}); } }); });

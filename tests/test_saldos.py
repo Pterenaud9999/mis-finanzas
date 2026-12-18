@@ -315,6 +315,32 @@ async def main():
         check("Al pasarlo se vincula con el existente, sin crear otro", ok and n1 == n0, [ok, n0, n1])
         await pg.evaluate("() => { S.sheet = false; renderDetail(); }")
 
+        print("7j. Un gasto pagado con débito + crédito")
+        card_ok = await pg.evaluate("() => { card('k1').tipo = 'TDC'; return !!card('k1'); }")
+        a0 = (await saldos(pg))["A nueva"]
+        await pg.evaluate("() => { openTx(null); Object.assign(S.tx, {t:'g', cat:'X', expr:'1320.94', f:'2026-12-10', n:'Chedraui mixto'}); renderTx(); }")
+        await pg.evaluate("() => document.querySelector('[data-act=spon][data-sp=tx]').click()")
+        await esperar(pg, "() => !!document.querySelector('[data-sp=tx][data-k=tipo]')")
+        await pg.evaluate("""() => { const sel = (q,v)=>{ const e = document.querySelector(q); e.value = v; e.dispatchEvent(new Event('change', {bubbles:true})); };
+          sel('[data-sp=tx][data-i="0"][data-k=cta]', 'A nueva'); sel('[data-sp=tx][data-i="0"][data-k=m]', '1033'); sel('[data-sp=tx][data-i="1"][data-k=tipo]', 'tdc'); }""")
+        await esperar(pg, "() => !!document.querySelector('[data-sp=tx][data-i=\"1\"][data-k=tdc]')")
+        await pg.evaluate("""() => { const sel = (q,v)=>{ const e = document.querySelector(q); e.value = v; e.dispatchEvent(new Event('change', {bubbles:true})); };
+          sel('[data-sp=tx][data-i="1"][data-k=tdc]', 'k1'); sel('[data-sp=tx][data-i="1"][data-k=m]', '287.94'); document.querySelector('.tx-save').click(); }""")
+        dup = await esperar(pg, "() => !!document.querySelector('[data-act=txdupok]')", 1500)
+        if dup: await pg.evaluate("() => document.querySelector('[data-act=txdupok]').click()")
+        await esperar(pg, "() => !S.tx", 6000); await pg.wait_for_timeout(800)
+        r = await pg.evaluate("() => { const ms = allMonths().flatMap(ym=>monthItems(ym)).filter(y=>y.n==='Chedraui mixto'); return [ms.length, JSON.stringify(ms[0]?.ctas), ms[0]?.tdc||null]; }")
+        check("Se guarda como un solo gasto con partes de débito y crédito", r[0]==1 and '"tdc":"k1"' in (r[1] or "") and r[2] is None, r)
+        s1 = await saldos(pg)
+        check("La cuenta de débito solo baja su parte (1,033.00)", abs(s1["A nueva"] - (a0 - 1033)) < 0.005, f"{a0} → {s1['A nueva']}")
+        r = await pg.evaluate("() => S.periods.filter(p=>p.card==='k1').flatMap(p=>p.items||[]).filter(i=>i.concepto?.startsWith('Chedraui mixto')).map(i=>[i.monto, !!i.movId, i.parte])")
+        check("La parte de crédito (287.94) va al periodo de la tarjeta, vinculada", r == [[287.94, True, 2]], r)
+        mid = await pg.evaluate("() => allMonths().flatMap(ym=>monthItems(ym)).find(y=>y.n==='Chedraui mixto').id")
+        await pg.evaluate("(id) => delMovById(id)", mid)
+        ok = await esperar(pg, "() => !S.periods.flatMap(p=>p.items||[]).some(i=>i.concepto?.startsWith('Chedraui mixto')) && !allMonths().flatMap(ym=>monthItems(ym)).some(y=>y.n==='Chedraui mixto')")
+        s2 = await saldos(pg)
+        check("Al borrarlo se quita de Inicio, de la tarjeta y la cuenta regresa", ok and abs(s2["A nueva"] - a0) < 0.005, [ok, s2["A nueva"], a0])
+
         print("8. Aviso de guardado")
         await pg.evaluate("() => save(()=>Promise.reject(new Error('falla simulada')))")
         await esperar(pg, "() => !!document.getElementById('save-err')", 4000)
