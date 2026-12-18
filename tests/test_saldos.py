@@ -235,6 +235,24 @@ async def main():
         check("…y lo marca como pagado", await esperar(pg, "() => S.periods[0].status==='pagado'"))
         await pg.evaluate("() => { const b = document.getElementById('revx'); if (b){ b.hidden = true; b.innerHTML = ''; } }")
 
+        print("7e. Posibles gastos duplicados")
+        await pg.evaluate("""() => { const p = S.periods[0]; const items = [...(p.items||[]).map(i=>({...i})),
+            {fecha:'2026-12-05', concepto:'Uber Eats', monto:123.45}, {fecha:'2026-12-06', concepto:'Uber Eats pedido', monto:123.45},
+            {fecha:'2026-12-05', concepto:'Otro', monto:50}, {fecha:'2026-12-20', concepto:'Otro', monto:50}];
+          return db.doc('periods/'+p.id).update({items}); }""")
+        await esperar(pg, "() => (S.periods[0].items||[]).length >= 4")
+        n0 = await pg.evaluate("() => S.periods[0].items.length")
+        d = await pg.evaluate("() => revDups().map(x=>[x.a.concepto, x.b.concepto])")
+        check("Detecta el duplicado (mismo monto, 1 día) y no el de 15 días", d == [["Uber Eats", "Uber Eats pedido"]], d)
+        await pg.evaluate("() => revRender()")
+        await esperar(pg, "() => !!document.querySelector('#revx [data-act=dupdel][data-w=b]')")
+        await pg.click("#revx [data-act=dupdel][data-w=b]")
+        ok = await esperar(pg, "() => S.periods[0].items.length === %d - 1 && !S.periods[0].items.some(i=>i.concepto==='Uber Eats pedido')" % n0)
+        check("Borrar el 2.º lo quita del periodo", ok)
+        check("…y va a la Papelera", await esperar(pg, "() => (S.trash||[]).some(t=>t.tipo==='gasto' && t.data?.concepto==='Uber Eats pedido')"))
+        check("Ya no aparece como duplicado", await pg.evaluate("() => revDups().length === 0"))
+        await pg.evaluate("() => { const b = document.getElementById('revx'); if (b){ b.hidden = true; b.innerHTML = ''; } }")
+
         print("8. Aviso de guardado")
         await pg.evaluate("() => save(()=>Promise.reject(new Error('falla simulada')))")
         await esperar(pg, "() => !!document.getElementById('save-err')", 4000)
