@@ -95,7 +95,7 @@ function openTx(x){
     S.tx.pago = x.pago||"contado"; S.tx.meses = x.meses||3;
     if (x.ticket) S.tx.ticket = {...x.ticket, items:(x.ticket.items||[]).map(i=>({...i, c:tkKey(i.c), ok: i.ok!==false}))};
   }
-  S.txMore=false; S.txCta=false; S.txConfirm=false; S.txMsg=""; S.txCuotas=false; S.txAsk=false; S.txPaidOk=false;
+  S.txMore=false; S.txCta=false; S.txConfirm=false; S.txMsg=""; S.txSaving=false; S.txCuotas=false; S.txAsk=false; S.txPaidOk=false;
   renderTx(); readTx(); S.txSnap = JSON.stringify(S.tx); $("tx").scrollTop = 0; document.body.classList.add("locked");
 }
 function tryCloseTx(){
@@ -407,7 +407,10 @@ async function removeLinks(it){
 }
 async function addToPeriod(c, due, item){
   const p = S.periods.find(p=>p.card===c.id && p.due===due) || S.periods.find(p=>p.card===c.id && Math.abs(dayDiff(p.due)-dayDiff(due))<=3);
-  if (p){ const items = [...(p.items||[]).map(i=>({...i})), item]; p.items = items; await db.doc("periods/"+p.id).update({items}); }
+  if (p){ const items = (p.items||[]).map(i=>({...i}));
+    const k = item.movId ? items.findIndex(i=>i.movId===item.movId && !i.adelanto && (i.cuota||1)===(item.cuota||1)) : -1; // ya estaba (reintento): reemplazar, no duplicar
+    if (k>=0) items[k] = {...items[k], ...item}; else items.push(item);
+    p.items = items; await db.doc("periods/"+p.id).update({items}); }
   else { const np = {card:c.id, due, status:"abierto", items:[item], auto:true}; S.periods.push({id:c.id+"-"+due, ...np}); await db.doc("periods/"+c.id+"-"+due).set(np); }
 }
 function paidMap(id){ const k = {}; S.periods.forEach(p=>(p.items||[]).forEach(i=>{ if (i.movId===id && i.pagoId && !i.adelanto) k[i.cuota||1] = i.pagoId; })); return k; }
@@ -428,6 +431,14 @@ async function addLinks(it, keep){
     if (it.pago==="mci"){ pl.intereses = r2(it.mci.conInt - it.m); pl.neto = it.m; }
     await db.doc("plans/msi-"+it.id).set(pl);
   }
+}
+function txDupCands(it){ // gastos iguales ya registrados (mismo monto, misma tarjeta/cuenta, ≤3 días)
+  const dd = (a,b)=>Math.abs((new Date(a+"T12:00")-new Date(b+"T12:00"))/864e5), out = [];
+  allMonths().forEach(ym=>monthItems(ym).forEach(y=>{ if (y.id===it.id || y.t!=="g" || Math.abs((+y.m||0)-(+it.m||0))>0.005 || dd(y.f,it.f)>3) return;
+    if (it.tdc ? y.tdc===it.tdc : (!y.tdc && (y.cta||"")===(it.cta||""))) out.push({k:"m", f:y.f, n:y.n||y.cat||"Gasto", m:+y.m}); }));
+  if (it.tdc) S.periods.filter(p=>p.card===it.tdc).forEach(p=>(p.items||[]).forEach(i=>{ if (i.movId || i.adelanto || Math.abs((+i.monto||0)-(+it.m||0))>0.005 || !i.fecha || dd(i.fecha,it.f)>3) return;
+    out.push({k:"w", pid:p.id, f:i.fecha, n:i.concepto||"Gasto", m:+i.monto}); }));
+  return out;
 }
 function txItem(){
   const x = S.tx, it = {id: x.nuevo ? "m"+Date.now().toString(36)+Math.random().toString(36).slice(2,5) : x.id, t:x.t, f:x.f, cat:x.cat, m:Math.round(txMXN(x)*100)/100, n:(x.n||"").trim()};
@@ -644,7 +655,7 @@ document.addEventListener("click", async e=>{
     }
     return;
   }
-  const mine = ["txclose","txdiscard","txkeep","txnewcat","txncico","txnccol","txncsave","txnccancel","txtxt","txparse","txocr","txt","txop","txcta","txctasel","txtdcsel","txcat","txmore","txdate","txtagdel","txpago","txfotodel","txscan","txmanual","tkdel","tkflag","tknewadd","tknewotro","txsave","txcopy","txdel","txdetchip","txusesum","txcuotas","txcuotasreset","madd","medit","despprev","despnext","despopen","desprng"];
+  const mine = ["txclose","txdiscard","txkeep","txnewcat","txncico","txnccol","txncsave","txnccancel","txtxt","txparse","txocr","txt","txop","txcta","txctasel","txtdcsel","txcat","txmore","txdate","txtagdel","txpago","txfotodel","txscan","txmanual","tkdel","tkflag","tknewadd","tknewotro","txsave","txduplink","txdupok","txcopy","txdel","txdetchip","txusesum","txcuotas","txcuotasreset","madd","medit","despprev","despnext","despopen","desprng"];
   if (!mine.includes(act)) return;
   e.stopImmediatePropagation();
   if (act==="madd"){ openTx(null); if (S.mvMode==="dia" && S.mvDate) { S.tx.f = S.mvDate; renderTx(); } return; }
@@ -718,16 +729,25 @@ document.addEventListener("click", async e=>{
       if (db) await save(async()=>{ const L = conTrf ? await distRemoveLinked(x.id) : []; await toTrash({tipo:"mov", ym, data:{...old, ...(L.length?{distTrf:L}:{})}}); await removeLinks(old); await writeMonth(ym, monthItems(ym).filter(y=>y.id!==x.id)); });
       closeTx(); return;
     }
+    case "txdupok": case "txduplink": { x.dupOk = true; S.txMsg = "";
+      if (act==="txduplink"){ const w = (x.dupCands||[]).find(d=>d.k==="w"); if (w) x.linkTo = w; }
+      setTimeout(()=>document.querySelector(".tx-save")?.click(), 0); return; }
     case "txsave": {
       if (x.partes?.length){ spRead("tx", x.partes); if (x.partes[0]?.cta) x.cta = x.partes[0].cta; const v = spCheck(x.partes, txMXN(x)); x.spErr = v.err || null; if (v.err){ renderTx(); return; } }
       if (!txValid(x) || !db) return;
       if (!distCheck(x)){ renderTx(); const w = document.querySelector(".ds .tx-warn"); if (w) w.scrollIntoView({block:"center"}); return; }
       if (x.ticket) x.ticket.items = x.ticket.items.filter(i=>i.p || +i.m);
+      if (S.txSaving) return;
       const it = txItem();
       const ymOld = x.nuevo ? null : (x._f0||x.f).slice(0,7), ymNew = it.f.slice(0,7);
       const old = x.nuevo ? null : monthItems(ymOld).find(y=>y.id===it.id);
+      if (!old && it.t==="g" && !x.dupOk){ const dc = txDupCands(it);
+        if (dc.length){ const w = dc.find(d=>d.k==="w"), simple = !(it.pago && it.pago!=="contado");
+          S.txMsg = `⚠️ <b>Parece que este gasto ya está registrado:</b> ${dc.slice(0,3).map(d=>`«${esc(d.n)}» ${fmt(d.m)} el ${dShort(d.f)} (${d.k==="w"?"solo en la Wallet":"en Inicio"})`).join("; ")}.<div class="actions" style="flex-wrap:wrap;margin-top:6px">${w && simple ? `<button type="button" class="btn sm primary" data-act="txduplink">Es el mismo: vincularlo, sin duplicar</button>` : ""}<button type="button" class="btn sm" data-act="txdupok">Es otro gasto: añadir</button></div>${dc.some(d=>d.k==="m")?'<span class="sub">Si ya está en Inicio, cierra sin guardar.</span>':""}`;
+          x.dupCands = dc; renderTx(); $("tx").scrollTop = $("tx").scrollHeight; return; } }
       const sig = y => JSON.stringify([y.t, y.f, y.m, y.tdc||"", y.pago||"", y.meses||"", y.cuotas||"", y.mci||""]);
       if (old && old.tdc && sig(old)===sig(it)){ // solo cambió texto: no tocar Wallet (conserva pagos)
+        S.txSaving = true;
         const nm = (it.n||it.cat) + (it.pago==="mci"?" (MCI)":"");
         await save(async()=>{
           await writeMonth(ymNew, monthItems(ymNew).map(y=>y.id===it.id ? it : y));
@@ -742,11 +762,15 @@ document.addEventListener("click", async e=>{
         S.txPaidOk = true; S.txMsg = `⚠️ Este gasto ya tiene pagos registrados en la Wallet por ${fmt(old.m)}. El nuevo monto es ${fmt(it.m)}: revisa el pago del periodo después de guardar. Toca Guardar otra vez para confirmar.`;
         renderTx(); $("tx").scrollTop = $("tx").scrollHeight; return;
       }
+      S.txSaving = true; document.querySelectorAll(".tx-save").forEach(b=>{ b.disabled = true; b.textContent = "Guardando…"; });
+      const lk = x.linkTo;
       await save(async()=>{
         if (old) await removeLinks(old);
         if (ymOld && ymOld!==ymNew) await writeMonth(ymOld, monthItems(ymOld).filter(y=>y.id!==it.id));
         await writeMonth(ymNew, [...monthItems(ymNew).filter(y=>y.id!==it.id), it].sort((p,q)=>p.f.localeCompare(q.f)));
-        await addLinks(it, keep);
+        const P = lk && S.periods.find(q=>q.id===lk.pid), li = P ? (P.items||[]).findIndex(i=>!i.movId && !i.adelanto && i.fecha===lk.f && Math.abs((+i.monto||0)-lk.m)<0.005) : -1;
+        if (li>=0){ const items = P.items.map((i,j)=>j===li ? {...i, movId:it.id, cuota:1} : {...i}); P.items = items; await db.doc("periods/"+P.id).update({items}); }
+        else if (!P?.items?.some(i=>i.movId===it.id)) await addLinks(it, keep);
         await learnProducts(it);
         if (distEs(x) && x.dist?.on) await distWrite(it, !x.nuevo);
       });

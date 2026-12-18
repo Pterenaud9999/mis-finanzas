@@ -127,10 +127,11 @@ function revDups(){
   const out = [], ign = dupIgn();
   S.periods.forEach(p=>{ if ((p.due||"") < BASE_CTAS) return; const its = (p.items||[]);
     its.forEach((a,i)=>{ if (a.adelanto || !(+a.monto>0) || !a.fecha) return;
-      for (let j=i+1;j<its.length;j++){ const b = its[j]; if (b.adelanto || !b.fecha || (a.movId && a.movId===b.movId)) continue;
+      for (let j=i+1;j<its.length;j++){ const b = its[j]; if (b.adelanto || !b.fecha) continue;
+        const mismo = a.movId && a.movId===b.movId; if (mismo && (a.cuota||1)!==(b.cuota||1)) continue;
         if (Math.abs((+a.monto||0)-(+b.monto||0))>0.005 || dupDias(a.fecha,b.fecha)>DUP_DIAS) continue;
         const k = ["p", p.id, a.fecha, a.concepto, a.monto, b.fecha, b.concepto, b.monto].join("|"); if (ign.has(k)) continue;
-        out.push({k, tipo:"p", p, a, b, nom: card(p.card)?.nombre || "Tarjeta"}); } }); });
+        out.push({k, tipo:"p", p, a, b, mismo, nom: card(p.card)?.nombre || "Tarjeta"}); } }); });
   const movs = []; allMonths().forEach(ym=>monthItems(ym).forEach(x=>{ if (x.t!=="i" && !x.tdc && x.f>BASE_CTAS && +x.m>0) movs.push(x); }));
   movs.sort((x,y)=>x.f.localeCompare(y.f));
   movs.forEach((a,i)=>{ for (let j=i+1;j<movs.length;j++){ const b = movs[j]; if (dupDias(a.f,b.f)>DUP_DIAS) break;
@@ -140,7 +141,7 @@ function revDups(){
   return out;
 }
 function dupLado(d, w){ const x = d[w];
-  return d.tipo==="p" ? `«${esc(x.concepto||"Sin concepto")}» ${dShort(x.fecha)}${x.movId?' <span class="sub">(también en Inicio)</span>':""}` : `«${esc(x.n||x.cat||"Gasto")}» ${dShort(x.f)}`; }
+  return d.tipo==="p" ? `«${esc(x.concepto||"Sin concepto")}» ${dShort(x.fecha)}${x.movId && !d.mismo?' <span class="sub">(también en Inicio)</span>':""}${d.mismo?' <span class="sub">(copia del mismo gasto de Inicio)</span>':""}` : `«${esc(x.n||x.cat||"Gasto")}» ${dShort(x.f)}`; }
 if (typeof revisarDatos==="function"){ const rd0 = revisarDatos; revisarDatos = function(){ const R = rd0.apply(this, arguments);
   revDups().forEach(d=>{ const m = d.tipo==="p" ? +d.a.monto : +d.a.m;
     R.push({grupo:"Posibles duplicados", f: d.tipo==="p" ? d.a.fecha : d.a.f, k: d.k, txt: `<b>${esc(d.nom)}</b> · ${fmt(m)}: ${dupLado(d,"a")} y ${dupLado(d,"b")}.<div class="actions" style="flex-wrap:wrap;margin-top:4px"><button class="btn sm danger" data-act="dupdel" data-k="${esc(d.k)}" data-w="a">Borrar el 1.º</button><button class="btn sm danger" data-act="dupdel" data-k="${esc(d.k)}" data-w="b">Borrar el 2.º</button><button class="btn sm" data-act="dupign" data-k="${esc(d.k)}">No es duplicado</button></div>`}); });
@@ -148,7 +149,7 @@ if (typeof revisarDatos==="function"){ const rd0 = revisarDatos; revisarDatos = 
 async function dupBorrar(k, w){
   const d = revDups().find(x=>x.k===k); if (!d || !db) return false; const x = d[w];
   await save(async()=>{
-    if (d.tipo==="m" || x.movId) await delMovById(d.tipo==="m" ? x.id : x.movId);
+    if (d.tipo==="m" || (x.movId && !d.mismo)) await delMovById(d.tipo==="m" ? x.id : x.movId); // copia repetida del mismo gasto de Inicio: solo se quita de la tarjeta
     else { const P = S.periods.find(q=>q.id===d.p.id), idx = (P.items||[]).indexOf(x); if (idx<0) return;
       await toTrash({tipo:"gasto", card:P.card, pid:P.id, due:P.due, data:{...x}});
       await db.doc("periods/"+P.id).update({items:(P.items||[]).filter((_,j)=>j!==idx).map(i=>({...i}))}); }
