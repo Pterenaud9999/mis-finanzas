@@ -392,6 +392,7 @@ html:root.th-dark.th-green{--bg:#141a0d; --surface:#222a1d; --ink:#eef3ea; --mut
 .cg-ic.on{background:var(--accent);box-shadow:0 0 0 3px var(--surface),0 0 0 5px var(--accent)}
 
 .bk-toast{position:fixed;left:12px;right:12px;top:calc(68px + env(safe-area-inset-top));z-index:60;display:flex;gap:8px;align-items:center;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:10px 12px;box-shadow:0 8px 24px rgba(0,0,0,.18);font-size:14px;max-width:560px;margin:0 auto}
+.ini-tag{display:inline-block;font-size:11px;line-height:16px;padding:0 6px;border-radius:8px;margin-left:4px;white-space:nowrap;vertical-align:middle}.ini-tag.ok{background:rgba(46,160,67,.15);color:#2e7d32}.ini-tag.no{background:rgba(230,140,0,.18);color:#b26a00}
 .rev-badge{margin-left:auto;background:#d33;color:#fff;border-radius:10px;padding:0 7px;font-size:12px;line-height:18px}.rev-help{margin:10px 0}.rev-help summary{cursor:pointer;font-weight:600}
 .bk-toast span{flex:1}
 .bk-pref{display:flex;flex-direction:column;gap:4px;padding:8px 14px;font-size:13px;color:var(--muted)}
@@ -783,7 +784,7 @@ function periodTab(p){
   h += `<div class="ptab-b"><div class="ptab-st">${statusSelect(p,true)}${p.fechaRevisar?'<span class="chipst under">Fecha por revisar</span>':""}${p.fechaEstimada?`<span class="chipst under">Fecha estimada · antes ${dLong(p.dueOriginal)}</span>`:""}</div><table class="xt">` + items.map(it =>
     (S.editRow && S.editRow.p===p.id && S.editRow.i===it.i)
       ? `<tr><td colspan="3" class="ef-cell">${rowForm(p.id,it)}</td></tr>`
-      : `<tr class="r" tabindex="0" data-act="editrow" data-p="${id}" data-i="${it.i}"><td class="d">${it.fecha?dShort(it.fecha):"—"}</td><td>${esc(it.concepto)}${it.pagoId?' <span class="paid-tag">✓ pagado</span>':""}</td><td class="n num${it.pagoId?" paid":""}">${fmt(+it.monto)}</td></tr>`).join("") + `</table>`;
+      : `<tr class="r" tabindex="0" data-act="editrow" data-p="${id}" data-i="${it.i}"><td class="d">${it.fecha?dShort(it.fecha):"—"}</td><td>${esc(it.concepto)}${it.pagoId?' <span class="paid-tag">✓ pagado</span>':""}${it.adelanto?"":enInicio(it)?' <span class="ini-tag ok" title="Registrado en Inicio">Inicio ✓</span>':' <span class="ini-tag no" title="No está en Inicio">Solo Wallet</span>'}</td><td class="n num${it.pagoId?" paid":""}">${fmt(+it.monto)}</td></tr>`).join("") + `</table>`;
   if (!items.length) h += `<div class="ef sub">Sin gastos en este periodo.</div>`;
   if (S.addRow===p.id) h += `<div class="ef">${rowForm(p.id,null)}</div>`;
   if (S.chDate===p.id) h += `<form class="f ef" data-form="chdate" data-p="${id}"><label for="cd-date">Nueva fecha límite<input id="cd-date" type="date" required value="${esc(p.due)}"></label>
@@ -2714,7 +2715,12 @@ function iniGuess(concepto){
   const cats = catList("g"), kw = INI_KW.find(([re,c])=>re.test(k) && cats.includes(c));
   return kw ? kw[1] : "";
 }
-const iniCand = it => !it.movId && !it.adelanto && +it.monto>0;
+let movIdsC = null, movIdsT = 0;
+function movIds(){ const ms = allMonths(), k = ms.map(ym=>{ const a = monthItems(ym); return a.length+":"+(a[a.length-1]?.id||""); }).join(",");
+  if (!movIdsC || movIdsT!==k){ movIdsC = new Set(ms.flatMap(ym=>monthItems(ym).map(y=>y.id))); movIdsT = k; } return movIdsC; }
+const enInicio = it => !!it.movId && movIds().has(it.movId);
+const iniCand = it => !enInicio(it) && !it.adelanto && +it.monto>0;
+function iniIdxAll(p){ return (p.items||[]).map((it,i)=>i).filter(i=>iniCand(p.items[i])); }
 function iniState(p, idxs){
   const st = (S.iniSt = S.iniSt||{})[p.id] = S.iniSt[p.id]||{};
   idxs.forEach(i=>{ if (!st[i]){ const it = p.items[i]; st[i] = {on: !/^\d+\/\d+\s/.test(it.concepto||""), cat: iniGuess(it.concepto)}; } });
@@ -2754,10 +2760,10 @@ function pagosHTML(p){
       ${p.status!=="pagado" && faltante(p)>0 ? `<div class="sub">Faltan <b class="num">${fmt(faltante(p))}</b></div>`:""}</div>`;
   }
   if (S.payFor!==p.id){
-    const pend = (p.pagos||[]).length ? iniIdxPaid(p) : [];
+    const pend = iniIdxAll(p);
     if (pend.length){
-      if (S.iniFor===p.id) h += `<div class="f ef">${iniHTML(p, pend, "Estos conceptos ya están pagados pero no aparecen en Inicio.")}<div class="actions full"><button class="btn primary" type="button" data-act="inigo" data-p="${esc(p.id)}">Agregar a Inicio</button><button class="btn" type="button" data-act="inicancel">Cancelar</button></div></div>`;
-      else h += `<div class="actions"><button class="btn sm" type="button" data-act="iniopen" data-p="${esc(p.id)}">📥 Pasar ${pend.length} concepto${pend.length>1?"s":""} a Inicio</button></div>`;
+      if (S.iniFor===p.id) h += `<div class="f ef">${iniHTML(p, pend, "Estos gastos están solo en la Wallet (no aparecen en Inicio). Elige su categoría para pasarlos sin duplicarlos.")}<div class="actions full"><button class="btn primary" type="button" data-act="inigo" data-p="${esc(p.id)}">Agregar a Inicio</button><button class="btn" type="button" data-act="inicancel">Cancelar</button></div></div>`;
+      else h += `<div class="actions"><button class="btn sm primary" type="button" data-act="iniopen" data-p="${esc(p.id)}">📥 Pasar ${pend.length} gasto${pend.length>1?"s":""} «Solo Wallet» a Inicio</button></div>`;
     }
     return h;
   }
@@ -2864,12 +2870,12 @@ document.addEventListener("click", async e=>{
     switch(act){
       case "iniopen": S.iniFor = p?.id||null; S.iniErr = null; renderDetail(); return;
       case "inicancel": S.iniFor = null; S.iniErr = null; renderDetail(); return;
-      case "inigo": { if (!p) return; const last = (p.pagos||[]).map(g=>g.f).sort().pop()||todayISO, ini = iniBuild(p, iniIdxPaid(p), last);
+      case "inigo": { if (!p) return; const last = (p.pagos||[]).map(g=>g.f).sort().pop()||todayISO, ini = iniBuild(p, iniIdxAll(p), last);
         if (!ini){ S.iniErr = p.id; renderDetail(); return; }
         S.iniFor = null; S.iniErr = null; if (S.iniSt) delete S.iniSt[p.id];
         if (!ini.movs.length){ renderDetail(); return; }
         const items = (p.items||[]).map((it,i)=>ini.links[i] ? {...it, movId:ini.links[i], cuota:1} : {...it});
-        await save(async()=>{ await iniWrite(ini.movs); await db.doc("periods/"+p.id).update({items}); }); return; }
+        await save(async()=>{ await iniWrite(ini.movs); await db.doc("periods/"+p.id).update({items}); }); movIdsC = null; renderDetail(); return; }
       case "paynew": if (p){ openPay(p); renderDetail(); } return;
       case "paytipo": readPay(); S.payForm.tipo = a.dataset.v; S.payForm.warn = null;
         if (p) S.payForm.m = a.dataset.v==="total" ? faltante(p) : a.dataset.v==="minimo" ? (p.minimo||"") : ""; S.payForm.sel = []; renderDetail(); return;

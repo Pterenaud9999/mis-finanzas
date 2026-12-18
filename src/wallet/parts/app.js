@@ -156,7 +156,7 @@ function periodTab(p){
   h += `<div class="ptab-b"><div class="ptab-st">${statusSelect(p,true)}${p.fechaRevisar?'<span class="chipst under">Fecha por revisar</span>':""}${p.fechaEstimada?`<span class="chipst under">Fecha estimada · antes ${dLong(p.dueOriginal)}</span>`:""}</div><table class="xt">` + items.map(it =>
     (S.editRow && S.editRow.p===p.id && S.editRow.i===it.i)
       ? `<tr><td colspan="3" class="ef-cell">${rowForm(p.id,it)}</td></tr>`
-      : `<tr class="r" tabindex="0" data-act="editrow" data-p="${id}" data-i="${it.i}"><td class="d">${it.fecha?dShort(it.fecha):"—"}</td><td>${esc(it.concepto)}${it.pagoId?' <span class="paid-tag">✓ pagado</span>':""}</td><td class="n num${it.pagoId?" paid":""}">${fmt(+it.monto)}</td></tr>`).join("") + `</table>`;
+      : `<tr class="r" tabindex="0" data-act="editrow" data-p="${id}" data-i="${it.i}"><td class="d">${it.fecha?dShort(it.fecha):"—"}</td><td>${esc(it.concepto)}${it.pagoId?' <span class="paid-tag">✓ pagado</span>':""}${it.adelanto?"":enInicio(it)?' <span class="ini-tag ok" title="Registrado en Inicio">Inicio ✓</span>':' <span class="ini-tag no" title="No está en Inicio">Solo Wallet</span>'}</td><td class="n num${it.pagoId?" paid":""}">${fmt(+it.monto)}</td></tr>`).join("") + `</table>`;
   if (!items.length) h += `<div class="ef sub">Sin gastos en este periodo.</div>`;
   if (S.addRow===p.id) h += `<div class="ef">${rowForm(p.id,null)}</div>`;
   if (S.chDate===p.id) h += `<form class="f ef" data-form="chdate" data-p="${id}"><label for="cd-date">Nueva fecha límite<input id="cd-date" type="date" required value="${esc(p.due)}"></label>

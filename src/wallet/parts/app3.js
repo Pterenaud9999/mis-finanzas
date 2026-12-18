@@ -481,7 +481,12 @@ function iniGuess(concepto){
   const cats = catList("g"), kw = INI_KW.find(([re,c])=>re.test(k) && cats.includes(c));
   return kw ? kw[1] : "";
 }
-const iniCand = it => !it.movId && !it.adelanto && +it.monto>0;
+let movIdsC = null, movIdsT = 0;
+function movIds(){ const ms = allMonths(), k = ms.map(ym=>{ const a = monthItems(ym); return a.length+":"+(a[a.length-1]?.id||""); }).join(",");
+  if (!movIdsC || movIdsT!==k){ movIdsC = new Set(ms.flatMap(ym=>monthItems(ym).map(y=>y.id))); movIdsT = k; } return movIdsC; }
+const enInicio = it => !!it.movId && movIds().has(it.movId);
+const iniCand = it => !enInicio(it) && !it.adelanto && +it.monto>0;
+function iniIdxAll(p){ return (p.items||[]).map((it,i)=>i).filter(i=>iniCand(p.items[i])); }
 function iniState(p, idxs){
   const st = (S.iniSt = S.iniSt||{})[p.id] = S.iniSt[p.id]||{};
   idxs.forEach(i=>{ if (!st[i]){ const it = p.items[i]; st[i] = {on: !/^\d+\/\d+\s/.test(it.concepto||""), cat: iniGuess(it.concepto)}; } });
@@ -521,10 +526,10 @@ function pagosHTML(p){
       ${p.status!=="pagado" && faltante(p)>0 ? `<div class="sub">Faltan <b class="num">${fmt(faltante(p))}</b></div>`:""}</div>`;
   }
   if (S.payFor!==p.id){
-    const pend = (p.pagos||[]).length ? iniIdxPaid(p) : [];
+    const pend = iniIdxAll(p);
     if (pend.length){
-      if (S.iniFor===p.id) h += `<div class="f ef">${iniHTML(p, pend, "Estos conceptos ya están pagados pero no aparecen en Inicio.")}<div class="actions full"><button class="btn primary" type="button" data-act="inigo" data-p="${esc(p.id)}">Agregar a Inicio</button><button class="btn" type="button" data-act="inicancel">Cancelar</button></div></div>`;
-      else h += `<div class="actions"><button class="btn sm" type="button" data-act="iniopen" data-p="${esc(p.id)}">📥 Pasar ${pend.length} concepto${pend.length>1?"s":""} a Inicio</button></div>`;
+      if (S.iniFor===p.id) h += `<div class="f ef">${iniHTML(p, pend, "Estos gastos están solo en la Wallet (no aparecen en Inicio). Elige su categoría para pasarlos sin duplicarlos.")}<div class="actions full"><button class="btn primary" type="button" data-act="inigo" data-p="${esc(p.id)}">Agregar a Inicio</button><button class="btn" type="button" data-act="inicancel">Cancelar</button></div></div>`;
+      else h += `<div class="actions"><button class="btn sm primary" type="button" data-act="iniopen" data-p="${esc(p.id)}">📥 Pasar ${pend.length} gasto${pend.length>1?"s":""} «Solo Wallet» a Inicio</button></div>`;
     }
     return h;
   }
@@ -631,12 +636,12 @@ document.addEventListener("click", async e=>{
     switch(act){
       case "iniopen": S.iniFor = p?.id||null; S.iniErr = null; renderDetail(); return;
       case "inicancel": S.iniFor = null; S.iniErr = null; renderDetail(); return;
-      case "inigo": { if (!p) return; const last = (p.pagos||[]).map(g=>g.f).sort().pop()||todayISO, ini = iniBuild(p, iniIdxPaid(p), last);
+      case "inigo": { if (!p) return; const last = (p.pagos||[]).map(g=>g.f).sort().pop()||todayISO, ini = iniBuild(p, iniIdxAll(p), last);
         if (!ini){ S.iniErr = p.id; renderDetail(); return; }
         S.iniFor = null; S.iniErr = null; if (S.iniSt) delete S.iniSt[p.id];
         if (!ini.movs.length){ renderDetail(); return; }
         const items = (p.items||[]).map((it,i)=>ini.links[i] ? {...it, movId:ini.links[i], cuota:1} : {...it});
-        await save(async()=>{ await iniWrite(ini.movs); await db.doc("periods/"+p.id).update({items}); }); return; }
+        await save(async()=>{ await iniWrite(ini.movs); await db.doc("periods/"+p.id).update({items}); }); movIdsC = null; renderDetail(); return; }
       case "paynew": if (p){ openPay(p); renderDetail(); } return;
       case "paytipo": readPay(); S.payForm.tipo = a.dataset.v; S.payForm.warn = null;
         if (p) S.payForm.m = a.dataset.v==="total" ? faltante(p) : a.dataset.v==="minimo" ? (p.minimo||"") : ""; S.payForm.sel = []; renderDetail(); return;
